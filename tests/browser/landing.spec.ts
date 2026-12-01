@@ -44,6 +44,17 @@ test('exports the landing content and keeps the editor out of search', async ({ 
   }
 });
 
+test.describe('landing without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('shows the editor capture and a link to the full editor', async ({ page }) => {
+    await page.goto(landingPath);
+    await expect(page.getByRole('img', { name: /hand-drawn release flowchart/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open whiteboard' }).first()).toHaveAttribute('href', '/');
+  });
+});
+
 for (const [device, viewport] of [
   ['desktop', { width: 1440, height: 1000 }],
   ['mobile', { width: 390, height: 844 }],
@@ -54,9 +65,12 @@ for (const [device, viewport] of [
     await page.setViewportSize(viewport);
     await page.goto(landingPath);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('An online whiteboard for hand-drawn diagrams');
-    const screenshot = page.getByRole('img', { name: /hand-drawn release flowchart/ });
+    const canvas = page.getByLabel('Demo canvas', { exact: true });
     const themeButton = page.getByRole('button', { name: 'Switch to dark theme' });
-    await expect(themeButton).toBeVisible();
+    await expect(canvas).toHaveAttribute('data-ready', 'true');
+    await expect(canvas).not.toBeFocused();
+    await expect(page.getByRole('button', { name: 'Scroll page' })).toHaveAttribute('aria-pressed', 'true');
+    const lightPixels = await canvasPixels(canvas);
 
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') {
@@ -64,23 +78,7 @@ for (const [device, viewport] of [
         await expect(themeButton).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeFocused();
-      }
-      await screenshot.scrollIntoViewIfNeeded();
-      await expect.poll(() => screenshot.evaluate(image => {
-        const preview = image as HTMLImageElement;
-        return preview.complete && preview.naturalWidth > 0 ? new URL(preview.currentSrc).pathname : '';
-      })).toBe(`/whiteboard-preview/${device}-${theme}.webp`);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-    }
-
-    await page.getByRole('button', { name: 'Try drawing' }).click();
-    const canvas = page.getByLabel('Demo canvas', { exact: true });
-    await expect(canvas).toBeFocused();
-    const darkPixels = await canvasPixels(canvas);
-    for (const theme of ['dark', 'light']) {
-      if (theme === 'light') {
-        await page.getByRole('button', { name: 'Switch to light theme' }).click();
-        await expect.poll(() => canvasPixels(canvas)).not.toBe(darkPixels);
+        await expect.poll(() => canvasPixels(canvas)).not.toBe(lightPixels);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       await page.screenshot({ path: `artifacts/landing/${device}-${theme}-${browserName}.png`, fullPage: true });
@@ -103,8 +101,6 @@ test('draws with the mouse and keyboard, undoes and resets demo edits, and keeps
     if (!localStorage.getItem('sketchify.scene.v1')) localStorage.setItem('sketchify.scene.v1', value);
   }, saved);
   await page.goto(landingPath);
-  const start = page.getByRole('button', { name: 'Try drawing' });
-  await start.click();
   const canvas = page.getByLabel('Demo canvas', { exact: true });
   await canvas.scrollIntoViewIfNeeded();
   const original = await canvasPixels(canvas);
@@ -112,6 +108,7 @@ test('draws with the mouse and keyboard, undoes and resets demo edits, and keeps
   const reset = page.getByRole('button', { name: 'Reset demo' });
   await expect(undo).toBeDisabled();
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await expect(canvas).toBeFocused();
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width * .22, box.y + box.height * .68);
   await page.mouse.down();
@@ -136,9 +133,10 @@ test('draws with the mouse and keyboard, undoes and resets demo edits, and keeps
   await expect(undo).toBeDisabled();
   expect(await page.evaluate(() => localStorage.getItem('sketchify.scene.v1'))).toBe(saved);
 
-  await page.getByRole('button', { name: 'Close demo' }).click();
-  await expect(start).toBeFocused();
-  await expect(canvas).toHaveCount(0);
+  const scroll = page.getByRole('button', { name: 'Scroll page' });
+  await scroll.click();
+  await expect(scroll).toHaveAttribute('aria-pressed', 'true');
+  await expect(canvas).toHaveAttribute('data-drawing', 'false');
 });
 
 test.describe('touch drawing', () => {
@@ -146,10 +144,13 @@ test.describe('touch drawing', () => {
 
   test('the preview pen responds to a tap', async ({ page }) => {
     await page.goto(landingPath);
-    await page.getByRole('button', { name: 'Try drawing' }).tap();
     const canvas = page.getByLabel('Demo canvas', { exact: true });
     await canvas.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await canvas.evaluate(node => getComputedStyle(node).touchAction)).toContain('pan-y');
+    await page.getByRole('button', { name: 'Pen', exact: true }).tap();
+    await expect(canvas).toHaveCSS('touch-action', 'none');
+    await canvas.scrollIntoViewIfNeeded();
     const original = await canvasPixels(canvas);
     const box = (await canvas.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width * .5, box.y + box.height * .75);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { CANVAS_BACKGROUNDS } from '../../appearance';
 import { setConnectorRoute } from '../../connectors';
 import { HANDWRITING_FONT } from '../../fonts';
@@ -74,14 +74,14 @@ function updateDraft({ element, start }: Draft, point: Point) {
   }
 }
 
-export function DemoCanvas({ onClose }: { onClose: () => void }) {
+export function DemoCanvas({ children }: { children: ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [sample] = useState(sampleFlowchart);
   const strokes = useRef<Element[]>([]);
   const draft = useRef<Draft | null>(null);
   const cursor = useRef<Point | null>(null);
   const frame = useRef<number | null>(null);
-  const [tool, setTool] = useState<DemoTool>('freedraw');
+  const [tool, setTool] = useState<DemoTool | null>(null);
   const [hasStrokes, setHasStrokes] = useState(false);
 
   const paint = useCallback(() => {
@@ -110,6 +110,7 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
       ctx.arc(cursor.current.x, cursor.current.y, 5 / view.zoom, 0, Math.PI * 2);
       ctx.stroke();
     }
+    canvas.dataset.ready ??= 'true';
   }, [sample]);
 
   function schedulePaint() {
@@ -126,7 +127,6 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
     let mounted = true;
     void document.fonts.load(`35px ${HANDWRITING_FONT}`).then(() => { if (mounted) paint(); }).catch(() => {});
     paint();
-    canvas.focus({ preventScroll: true });
     return () => {
       mounted = false;
       resize.disconnect();
@@ -136,7 +136,7 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
     };
   }, [paint]);
 
-  function startStroke(start: Point, pointerId: number | null) {
+  function startStroke(tool: DemoTool, start: Point, pointerId: number | null) {
     const element = createElement(tool, start.x, start.y, {
       strokeColor: '#5753c9', roundness: { type: 3, value: 13 },
     });
@@ -174,6 +174,7 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLCanvasElement>) {
+    if (!tool) return;
     if (event.key === 'Escape') {
       cancelDraft();
       return;
@@ -199,14 +200,14 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
       if (draft.current) updateDraft(draft.current, cursor.current);
     } else if (!event.repeat) {
       if (draft.current) finishStroke();
-      else startStroke(cursor.current, null);
+      else startStroke(tool, cursor.current, null);
     }
     schedulePaint();
   }
 
   return (
-    <>
-      <div className={`${styles.previewBar} ${styles.demoBar}`}>
+    <figure className={styles.preview} aria-label="Sketchify canvas preview">
+      <div className={styles.previewBar}>
         <div className={styles.demoTools} role="group" aria-label="Drawing tools">
           {tools.map(({ id, label }) => (
             <button key={id} type="button" aria-label={label} title={label} aria-pressed={tool === id} onClick={() => {
@@ -216,6 +217,12 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
               <Icon name={id} /><span>{label}</span>
             </button>
           ))}
+          <button type="button" aria-label="Scroll page" title="Scroll page" aria-pressed={tool === null} onClick={() => {
+            setTool(null);
+            cancelDraft();
+          }}>
+            <Icon name="hand" /><span>Scroll page</span>
+          </button>
         </div>
         <div className={styles.demoActions} role="group" aria-label="Demo actions">
           <button type="button" aria-label="Undo" title="Undo" disabled={!hasStrokes} onClick={() => clearStrokes(false)}>
@@ -224,24 +231,22 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
           <button type="button" aria-label="Reset demo" title="Reset demo" disabled={!hasStrokes} onClick={() => clearStrokes(true)}>
             <Icon name="trash" /><span>Reset</span>
           </button>
-          <button type="button" aria-label="Close demo" title="Close demo" onClick={onClose}>
-            <Icon name="close" />
-          </button>
         </div>
       </div>
       <div className={styles.previewFrame}>
         <canvas
           ref={canvasRef}
           className={styles.demoCanvas}
+          data-drawing={tool !== null}
           tabIndex={0}
           aria-label="Demo canvas"
           aria-describedby="demo-instructions"
           onPointerDown={event => {
-            if (event.button !== 0 || !event.isPrimary || draft.current?.pointerId != null) return;
+            if (!tool || event.button !== 0 || !event.isPrimary || draft.current?.pointerId != null) return;
             event.currentTarget.focus({ preventScroll: true });
             event.currentTarget.setPointerCapture(event.pointerId);
             cursor.current = null;
-            startStroke(pointerPoint(event), event.pointerId);
+            startStroke(tool, pointerPoint(event), event.pointerId);
           }}
           onPointerMove={event => {
             if (draft.current?.pointerId !== event.pointerId) return;
@@ -259,11 +264,15 @@ export function DemoCanvas({ onClose }: { onClose: () => void }) {
           onKeyDown={onKeyDown}
           onBlur={cancelDraft}
         />
+        <div className={styles.demoFallback}>{children}</div>
       </div>
       <figcaption id="demo-instructions">
-        Draw over the sample. Demo edits are temporary.
+        <span className={styles.demoCaption}>
+          {tool ? 'Draw over the sample. Demo edits are temporary.' : 'Choose a drawing tool to try the canvas.'}
+        </span>
+        <span className={styles.fallbackCaption}>A release workflow drawn in Sketchify</span>
         <span className={styles.visuallyHidden}> The sample shows Draft, Review, and Publish. Use the arrow keys to move the drawing cursor. Press Space to start and finish, or Escape to cancel a stroke.</span>
       </figcaption>
-    </>
+    </figure>
   );
 }

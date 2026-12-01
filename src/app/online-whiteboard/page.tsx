@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import { siteUrl } from '../site-url';
-import { CanvasPreview } from './CanvasPreview';
+import { DemoCanvas } from './DemoCanvas';
 import { ThemeButton } from './ThemeButton';
 import styles from './landing.module.css';
 
@@ -59,10 +59,10 @@ export default function OnlineWhiteboardPage() {
             <p>Sketch a flowchart, map an idea, or work through a rough draft. Draw right in your browser without an account.</p>
             <OpenWhiteboard />
           </div>
-          <CanvasPreview>
+          <DemoCanvas>
             <EditorPreview theme="light" />
             <EditorPreview theme="dark" />
-          </CanvasPreview>
+          </DemoCanvas>
         </section>
 
         <section className={styles.tools} id="drawing-tools">

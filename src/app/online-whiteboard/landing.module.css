@@ -152,6 +152,7 @@
 
 .previewBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -161,10 +162,6 @@
   border-radius: var(--ui-radius) var(--ui-radius) 0 0;
   background: var(--panel);
   font-weight: 600;
-}
-
-.previewBar > span {
-  padding-inline: 6px;
 }
 
 .previewBar button {
@@ -184,15 +181,6 @@
   background: transparent;
 }
 
-.previewBar .startDemo {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.demoBar {
-  flex-wrap: wrap;
-}
-
 .demoTools,
 .demoActions {
   display: flex;
@@ -204,6 +192,7 @@
 }
 
 .previewFrame {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 0 0 var(--ui-radius) var(--ui-radius);
@@ -216,8 +205,43 @@
   width: 100%;
   height: clamp(330px, 42vw, 490px);
   background: #fff;
+  touch-action: pan-y pinch-zoom;
+}
+
+.demoCanvas[data-drawing=true] {
   cursor: crosshair;
   touch-action: none;
+}
+
+.demoCanvas:not([data-ready]) {
+  visibility: hidden;
+}
+
+.demoFallback {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+}
+
+:global(.dark) .demoFallback {
+  background: #121212;
+}
+
+.demoCanvas[data-ready] + .demoFallback {
+  display: none;
+}
+
+.preview:not(:has(.demoCanvas[data-ready])) .previewBar {
+  visibility: hidden;
+}
+
+.demoCaption,
+.preview:has(.demoCanvas[data-ready]) .fallbackCaption {
+  display: none;
+}
+
+.preview:has(.demoCanvas[data-ready]) .demoCaption {
+  display: inline;
 }
 
 :global(.dark) .demoCanvas {
@@ -227,13 +251,6 @@
 .demoCanvas:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -4px;
-}
-
-.preview img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1160 / 624;
 }
 
 .preview figcaption {
@@ -253,9 +270,16 @@
   display: inline-flex;
 }
 
-.previewFrame picture {
+.demoFallback picture {
   width: 100%;
-  vertical-align: top;
+  height: 100%;
+}
+
+.demoFallback img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .tools,
@@ -333,15 +357,11 @@
     gap: 22px;
   }
 
-  .preview img {
-    aspect-ratio: 390 / 550;
-  }
-
-  .demoBar {
+  .previewBar {
     padding-inline: 6px;
   }
 
-  .demoBar button span {
+  .previewBar button span {
     display: none;
   }
 
