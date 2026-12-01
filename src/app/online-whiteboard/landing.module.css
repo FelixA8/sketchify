@@ -1,0 +1,280 @@
+.page {
+  --landing-action: var(--accent);
+  --landing-gutter: clamp(18px, 5vw, 64px);
+  min-height: 100dvh;
+  padding-inline: var(--landing-gutter);
+  padding-bottom: clamp(36px, 7vw, 104px);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+:global(.dark) .page {
+  --landing-action: #574fbc;
+  background: #121212;
+}
+
+.header,
+.hero,
+.tools,
+.saving {
+  max-width: 1160px;
+  margin-inline: auto;
+}
+
+.header {
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 400 29px/1 'Patrick Hand', cursive;
+}
+
+.brand img {
+  display: block;
+}
+
+.nav {
+  display: flex;
+  gap: 24px;
+}
+
+.nav a,
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.nav a {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.nav a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.header a:focus-visible,
+.cta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.themeButton {
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--muted);
+  border-radius: 7px;
+}
+
+.themeButton > span {
+  align-items: center;
+}
+
+.themeButton > span > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.intro {
+  padding-top: clamp(36px, 6.4vw, 94px);
+  padding-bottom: clamp(32px, 4.5vw, 58px);
+  text-align: center;
+}
+
+.intro h1,
+.tools h2,
+.saving h2 {
+  margin: 0;
+  font-family: 'Patrick Hand', cursive;
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+.intro h1 {
+  font-size: clamp(42px, 7.1vw, 100px);
+  line-height: .99;
+  letter-spacing: -.032em;
+}
+
+.intro h1 span {
+  display: block;
+  color: var(--accent);
+}
+
+.intro p {
+  max-width: 39rem;
+  margin: 24px auto 20px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.7vw, 21px);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.cta {
+  min-height: 48px;
+  padding-inline: 21px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--landing-action);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.cta:hover {
+  filter: brightness(.91);
+}
+
+.preview {
+  margin: 0;
+}
+
+.previewFrame {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--hover);
+  box-shadow: var(--shadow);
+}
+
+.preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1160 / 624;
+}
+
+.preview figcaption {
+  margin-top: 11px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.darkPreview,
+:global(.dark) .lightPreview {
+  display: none;
+}
+
+:global(.dark) .darkPreview,
+.lightPreview {
+  display: inline-flex;
+}
+
+.previewFrame picture {
+  width: 100%;
+  vertical-align: top;
+}
+
+.tools,
+.saving {
+  display: grid;
+  align-items: start;
+  gap: clamp(20px, 5vw, 72px);
+}
+
+.tools {
+  grid-template-columns: 4fr 5fr;
+  margin-top: clamp(44px, 8vw, 112px);
+  padding-block: clamp(26px, 5vw, 70px);
+  border-top: 1px solid var(--line);
+}
+
+.tools h2,
+.saving h2 {
+  font-size: clamp(32px, 4.3vw, 62px);
+  line-height: 1.03;
+}
+
+.tools h2 {
+  max-width: 14ch;
+}
+
+.tools dl,
+.tools dd {
+  margin: 0;
+}
+
+.tools dl > div + div {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.tools dt {
+  margin-bottom: 5px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.tools dd,
+.saving p {
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.saving {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: clamp(22px, 4.5vw, 56px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius);
+  background: var(--hover);
+}
+
+.saving p {
+  margin: 16px 0 0;
+}
+
+@media (max-width: 600px) {
+  .header {
+    grid-template-columns: 1fr auto;
+    gap: 0 12px;
+    padding-top: 9px;
+  }
+
+  .nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 22px;
+  }
+
+  .preview img {
+    aspect-ratio: 390 / 550;
+  }
+
+  .tools,
+  .saving {
+    grid-template-columns: 1fr;
+  }
+
+  .tools h2 {
+    max-width: none;
+  }
+
+  .saving .cta {
+    justify-self: start;
+  }
+}
