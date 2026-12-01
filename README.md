@@ -20,6 +20,8 @@ npm start
 
 The build creates static files in `out/`. `start` runs the small Node static server on port 3000; set `PORT` to change it. Any HTTP static host can serve `out/`; no Next.js application server or backend is required. `next start` is not used with this static export.
 
+The editor opens at `/`. The public landing page is at `/online-whiteboard` and is the only URL listed in the production sitemap. The build uses Vercel's `VERCEL_PROJECT_PRODUCTION_URL` for canonical and sitemap URLs. On another host or to choose a specific domain, set `SKETCHIFY_SITE_URL` to the public origin, including `https://`, before building.
+
 Directly double-clicking `index.html` is no longer supported. Building requires installed dependencies; the built files need HTTP serving. The app has no service worker, so offline reload depends on the host and browser cache. Once loaded, drawing, storage, and exports do not need a network connection.
 
 Keep the **same origin** (scheme, hostname, and port), browser, and browser profile to retain access to existing saved work. In particular, `localhost` and `127.0.0.1` have separate storage. Drawings previously saved under `file://` must be exported from the old app and imported into the new one. Keep file backups before changing how you launch Sketchify.

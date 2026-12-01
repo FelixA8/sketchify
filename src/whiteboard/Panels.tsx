@@ -24,6 +24,9 @@ export function Menu() {
     <a className="menu-item" href="https://forms.gle/AtpuDWgYtMiseJzE8" target="_blank" rel="noopener noreferrer" aria-label="Share your experience (opens in a new tab)">
       <Icon name="arrow" />Share your experience
     </a>
+    <a className="menu-item" href="/online-whiteboard" target="_top">
+      <Icon name="help" />About Sketchify
+    </a>
     <div className="menu-heading">Local editor · No account required</div>
     <div className="menu-heading">built on top of excalidraw framework <a href="https://excalidraw.com" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>excalidraw.com</a></div>
     </>}
