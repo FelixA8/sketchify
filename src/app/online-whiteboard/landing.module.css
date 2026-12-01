@@ -84,7 +84,8 @@
   align-items: center;
 }
 
-.themeButton > span > span {
+.themeButton > span > span,
+.visuallyHidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -149,12 +150,83 @@
   margin: 0;
 }
 
+.previewBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.previewBar > span {
+  padding-inline: 6px;
+}
+
+.previewBar button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+
+.previewBar button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.previewBar button:disabled:hover {
+  background: transparent;
+}
+
+.previewBar .startDemo {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.demoBar {
+  flex-wrap: wrap;
+}
+
+.demoTools,
+.demoActions {
+  display: flex;
+  gap: 4px;
+}
+
+.demoTools button[aria-pressed=true] {
+  border-color: var(--accent);
+}
+
 .previewFrame {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--ui-radius);
+  border-radius: 0 0 var(--ui-radius) var(--ui-radius);
   background: var(--hover);
   box-shadow: var(--shadow);
+}
+
+.demoCanvas {
+  display: block;
+  width: 100%;
+  height: clamp(330px, 42vw, 490px);
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+:global(.dark) .demoCanvas {
+  background: #121212;
+}
+
+.demoCanvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
 }
 
 .preview img {
@@ -263,6 +335,14 @@
 
   .preview img {
     aspect-ratio: 390 / 550;
+  }
+
+  .demoBar {
+    padding-inline: 6px;
+  }
+
+  .demoBar button span {
+    display: none;
   }
 
   .tools,

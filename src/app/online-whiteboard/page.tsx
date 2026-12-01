@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import { siteUrl } from '../site-url';
+import { CanvasPreview } from './CanvasPreview';
 import { ThemeButton } from './ThemeButton';
 import styles from './landing.module.css';
 
@@ -58,13 +59,10 @@ export default function OnlineWhiteboardPage() {
             <p>Sketch a flowchart, map an idea, or work through a rough draft. Draw right in your browser without an account.</p>
             <OpenWhiteboard />
           </div>
-          <figure className={styles.preview}>
-            <div className={styles.previewFrame}>
-              <EditorPreview theme="light" />
-              <EditorPreview theme="dark" />
-            </div>
-            <figcaption>A release workflow drawn in Sketchify</figcaption>
-          </figure>
+          <CanvasPreview>
+            <EditorPreview theme="light" />
+            <EditorPreview theme="dark" />
+          </CanvasPreview>
         </section>
 
         <section className={styles.tools} id="drawing-tools">

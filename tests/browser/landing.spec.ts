@@ -1,6 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 const landingPath = '/online-whiteboard';
+
+async function canvasPixels(canvas: Locator) {
+  return canvas.evaluate(async node => {
+    const canvas = node as HTMLCanvasElement;
+    await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
+    const pixels = new Uint32Array(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+    return pixels.reduce((hash, pixel) => Math.imul(hash ^ pixel, 16777619), 2166136261);
+  });
+}
 
 test('exports the landing content and keeps the editor out of search', async ({ request }) => {
   const landing = await request.get(landingPath);
@@ -61,6 +71,18 @@ for (const [device, viewport] of [
         return preview.complete && preview.naturalWidth > 0 ? new URL(preview.currentSrc).pathname : '';
       })).toBe(`/whiteboard-preview/${device}-${theme}.webp`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    }
+
+    await page.getByRole('button', { name: 'Try drawing' }).click();
+    const canvas = page.getByLabel('Demo canvas', { exact: true });
+    await expect(canvas).toBeFocused();
+    const darkPixels = await canvasPixels(canvas);
+    for (const theme of ['dark', 'light']) {
+      if (theme === 'light') {
+        await page.getByRole('button', { name: 'Switch to light theme' }).click();
+        await expect.poll(() => canvasPixels(canvas)).not.toBe(darkPixels);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       await page.screenshot({ path: `artifacts/landing/${device}-${theme}-${browserName}.png`, fullPage: true });
     }
 
@@ -74,6 +96,67 @@ for (const [device, viewport] of [
     expect(errors).toEqual([]);
   });
 }
+
+test('draws with the mouse and keyboard, undoes and resets demo edits, and keeps saved work separate', async ({ page }) => {
+  const saved = JSON.stringify({ elements: [{ id: 'existing-drawing', type: 'rectangle' }] });
+  await page.addInitScript(value => {
+    if (!localStorage.getItem('sketchify.scene.v1')) localStorage.setItem('sketchify.scene.v1', value);
+  }, saved);
+  await page.goto(landingPath);
+  const start = page.getByRole('button', { name: 'Try drawing' });
+  await start.click();
+  const canvas = page.getByLabel('Demo canvas', { exact: true });
+  await canvas.scrollIntoViewIfNeeded();
+  const original = await canvasPixels(canvas);
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const reset = page.getByRole('button', { name: 'Reset demo' });
+  await expect(undo).toBeDisabled();
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .22, box.y + box.height * .68);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .38, box.y + box.height * .83, { steps: 6 });
+  await page.mouse.up();
+  await expect(undo).toBeEnabled();
+  await expect.poll(() => canvasPixels(canvas)).not.toBe(original);
+  const rectangle = await canvasPixels(canvas);
+
+  await page.getByRole('button', { name: 'Arrow', exact: true }).click();
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  await undo.focus();
+  await expect.poll(() => canvasPixels(canvas)).not.toBe(rectangle);
+  await undo.click();
+  await expect.poll(() => canvasPixels(canvas)).toBe(rectangle);
+  await reset.click();
+  await expect.poll(() => canvasPixels(canvas)).toBe(original);
+  await expect(undo).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem('sketchify.scene.v1'))).toBe(saved);
+
+  await page.getByRole('button', { name: 'Close demo' }).click();
+  await expect(start).toBeFocused();
+  await expect(canvas).toHaveCount(0);
+});
+
+test.describe('touch drawing', () => {
+  test.use({ viewport: { width: 320, height: 740 }, hasTouch: true });
+
+  test('the preview pen responds to a tap', async ({ page }) => {
+    await page.goto(landingPath);
+    await page.getByRole('button', { name: 'Try drawing' }).tap();
+    const canvas = page.getByLabel('Demo canvas', { exact: true });
+    await canvas.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    const original = await canvasPixels(canvas);
+    const box = (await canvas.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width * .5, box.y + box.height * .75);
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+    await expect.poll(() => canvasPixels(canvas)).not.toBe(original);
+  });
+});
 
 test('the editor menu opens the landing and the return link restores the saved drawing', async ({ page }) => {
   await page.addInitScript(() => {

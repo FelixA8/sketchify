@@ -12,7 +12,7 @@ type SelectionHandle = Point & { key: string; pointIndex?: number };
 
 export const selectedElements = (state: State) => visibleElements(state.elements, state.layers).filter(e => state.selected.has(e.id));
 export const screenToWorld = (state: State, x: number, y: number): Point => ({ x: (x - state.pan.x) / state.zoom, y: (y - state.pan.y) / state.zoom });
-export const ink = (state: State, color: string) => state.theme === 'dark' && ['#1b1b1f', '#1e1e1e', '#000000'].includes(color) ? '#eeeeef' : color;
+export const ink = (state: Pick<State, 'theme'>, color: string) => state.theme === 'dark' && ['#1b1b1f', '#1e1e1e', '#000000'].includes(color) ? '#eeeeef' : color;
 export function handleLocations(box: Box, text = false, note = false) {
   return [{ key: 'nw', x: box.x, y: box.y }, { key: 'ne', x: box.x + box.width, y: box.y }, { key: 'se', x: box.x + box.width, y: box.y + box.height }, { key: 'sw', x: box.x, y: box.y + box.height }, ...(text || note ? [{ key: 'w', x: box.x, y: box.y + box.height / 2 }, { key: 'e', x: box.x + box.width, y: box.y + box.height / 2 }] : []), ...(note ? [{ key: 'n', x: box.x + box.width / 2, y: box.y }, { key: 's', x: box.x + box.width / 2, y: box.y + box.height }] : [])];
 }
@@ -110,7 +110,7 @@ export function measureText(element: Element, ctx: CanvasRenderingContext2D) {
   }
   element.width = measured.width; element.height = measured.contentHeight;
 }
-export function drawElement(element: Element, target: CanvasRenderingContext2D, state: State, dark = true, frameName = true) {
+export function drawElement(element: Element, target: CanvasRenderingContext2D, state: Pick<State, 'theme' | 'background'>, dark = true, frameName = true) {
   target.save(); target.globalAlpha = element.opacity / 100; target.lineWidth = element.strokeWidth;
   target.lineJoin = 'round'; target.lineCap = 'round'; target.strokeStyle = dark ? ink(state, element.strokeColor) : element.strokeColor;
   const local = unrotatedBounds(element);
