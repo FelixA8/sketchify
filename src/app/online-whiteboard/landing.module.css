@@ -67,6 +67,7 @@
 }
 
 .header a:focus-visible,
+.preview a:focus-visible,
 .cta:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
@@ -84,8 +85,7 @@
   align-items: center;
 }
 
-.themeButton > span > span,
-.visuallyHidden {
+.themeButton > span > span {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -150,114 +150,28 @@
   margin: 0;
 }
 
-.previewBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
-  background: var(--panel);
-  font-weight: 600;
-}
-
-.previewBar button {
-  min-width: 44px;
-  min-height: 44px;
-  padding-inline: 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-}
-
-.previewBar button svg {
-  width: 18px;
-  height: 18px;
-}
-
-.previewBar button:disabled:hover {
-  background: transparent;
-}
-
-.demoTools,
-.demoActions {
-  display: flex;
-  gap: 4px;
-}
-
-.demoTools button[aria-pressed=true] {
-  border-color: var(--accent);
-}
-
 .previewFrame {
-  position: relative;
-  overflow: hidden;
+  display: block;
+  width: 100%;
+  height: clamp(480px, 62vw, 720px);
   border: 1px solid var(--line);
-  border-radius: 0 0 var(--ui-radius) var(--ui-radius);
-  background: var(--hover);
+  border-radius: var(--ui-radius);
+  background: var(--panel);
   box-shadow: var(--shadow);
 }
 
-.demoCanvas {
-  display: block;
-  width: 100%;
-  height: clamp(330px, 42vw, 490px);
-  background: #fff;
-  touch-action: pan-y pinch-zoom;
-}
-
-.demoCanvas[data-drawing=true] {
-  cursor: crosshair;
-  touch-action: none;
-}
-
-.demoCanvas:not([data-ready]) {
-  visibility: hidden;
-}
-
-.demoFallback {
-  position: absolute;
-  inset: 0;
-  background: #fff;
-}
-
-:global(.dark) .demoFallback {
-  background: #121212;
-}
-
-.demoCanvas[data-ready] + .demoFallback {
-  display: none;
-}
-
-.preview:not(:has(.demoCanvas[data-ready])) .previewBar {
-  visibility: hidden;
-}
-
-.demoCaption,
-.preview:has(.demoCanvas[data-ready]) .fallbackCaption {
-  display: none;
-}
-
-.preview:has(.demoCanvas[data-ready]) .demoCaption {
-  display: inline;
-}
-
-:global(.dark) .demoCanvas {
-  background: #121212;
-}
-
-.demoCanvas:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -4px;
-}
-
 .preview figcaption {
-  margin-top: 11px;
-  color: var(--muted);
-  font-size: 13px;
+  margin-top: 4px;
   text-align: center;
+}
+
+.preview a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 13px;
+  text-underline-offset: 3px;
 }
 
 .darkPreview,
@@ -268,18 +182,6 @@
 :global(.dark) .darkPreview,
 .lightPreview {
   display: inline-flex;
-}
-
-.demoFallback picture {
-  width: 100%;
-  height: 100%;
-}
-
-.demoFallback img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
 }
 
 .tools,
@@ -355,14 +257,6 @@
     grid-column: 1 / -1;
     grid-row: 2;
     gap: 22px;
-  }
-
-  .previewBar {
-    padding-inline: 6px;
-  }
-
-  .previewBar button span {
-    display: none;
   }
 
   .tools,

@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import { siteUrl } from '../site-url';
-import { DemoCanvas } from './DemoCanvas';
 import { ThemeButton } from './ThemeButton';
 import styles from './landing.module.css';
 
@@ -10,6 +9,7 @@ const description = 'Draw flowcharts and hand-drawn diagrams with Sketchify. Ope
 const previewAlt = 'A hand-drawn release flowchart in the Sketchify editor. A review decision branches to publish the draft or revise it.';
 const canonical = siteUrl('/online-whiteboard');
 const socialImage = siteUrl('/whiteboard-preview/desktop-light.webp');
+const editorUrl = 'https://trysketchify.vercel.app/';
 
 export const metadata: Metadata = {
   title,
@@ -26,15 +26,6 @@ function OpenWhiteboard() {
   // A full navigation runs the editor's appearance bootstrap before rendering.
   // eslint-disable-next-line @next/next/no-html-link-for-pages
   return <a className={styles.cta} href="/">Open whiteboard</a>;
-}
-
-function EditorPreview({ theme }: { theme: 'light' | 'dark' }) {
-  return (
-    <picture className={theme === 'light' ? styles.lightPreview : styles.darkPreview}>
-      <source media="(max-width: 600px)" srcSet={`/whiteboard-preview/mobile-${theme}.webp`} />
-      <Image unoptimized loading="lazy" src={`/whiteboard-preview/desktop-${theme}.webp`} width={1160} height={624} alt={previewAlt} />
-    </picture>
-  );
 }
 
 export default function OnlineWhiteboardPage() {
@@ -59,10 +50,18 @@ export default function OnlineWhiteboardPage() {
             <p>Sketch a flowchart, map an idea, or work through a rough draft. Draw right in your browser without an account.</p>
             <OpenWhiteboard />
           </div>
-          <DemoCanvas>
-            <EditorPreview theme="light" />
-            <EditorPreview theme="dark" />
-          </DemoCanvas>
+          <figure className={styles.preview}>
+            <iframe
+              className={styles.previewFrame}
+              src={editorUrl}
+              title="Sketchify whiteboard editor"
+              loading="lazy"
+              allow="clipboard-read; clipboard-write"
+            />
+            <figcaption>
+              <a href={editorUrl} target="_blank" rel="noopener noreferrer">Open the editor in a new tab</a>
+            </figcaption>
+          </figure>
         </section>
 
         <section className={styles.tools} id="drawing-tools">
