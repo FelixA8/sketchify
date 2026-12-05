@@ -6,7 +6,7 @@ async function saved(page: Page) {
   return scene(page);
 }
 async function rootNode(page: Page) {
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/');
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/app');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(400, 250); await page.mouse.down(); await page.mouse.move(560, 350); await page.mouse.up();
   return saved(page);

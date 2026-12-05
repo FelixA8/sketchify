@@ -5,7 +5,7 @@ async function openExport(page: Page, theme = 'light', iconTextSize = 'medium') 
     elements: [{ id: 'shape', type: 'rectangle', x: 400, y: 200, width: 240, height: 160, strokeColor: '#1b1b1f', backgroundColor: '#a5d8ff', fillStyle: 'solid', roughness: 0, seed: 12 }],
     local: { theme, iconTextSize },
   })), { theme, iconTextSize });
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Main menu', exact: true }).click();
   await page.getByRole('button', { name: 'Export image', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Export image' })).toBeVisible();

@@ -6,7 +6,7 @@ async function seed(page: Page) {
     { id: 'box', type: 'rectangle', x: 400, y: 250, width: 200, height: 140, backgroundColor: '#ffec99', seed: 17 },
     { id: 'label', type: 'text', x: 440, y: 290, text: 'Right-click me', fontSize: 24, fontFamily: 2, containerId: 'box' },
   ] });
-  await page.goto('/'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
 }
 async function scene(page: Page) {
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
@@ -17,6 +17,8 @@ test('context menu supports native right-click, keyboard navigation, duplicate a
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await seed(page); await page.mouse.click(410, 350, { button: 'right' });
   const menu = page.getByRole('menu', { name: 'Object actions' }); await expect(menu).toBeVisible();
+  const box = (await menu.boundingBox())!;
+  expect(box.width).toBe(230); expect(box.height).toBeLessThanOrEqual(620);
   await expect(page.getByRole('menuitem', { name: /^Cut/ })).toBeFocused();
   await page.keyboard.press('End'); await expect(page.getByRole('menuitem', { name: /^Delete/ })).toBeFocused();
   await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await expect(page.locator('#canvas')).toBeFocused();
@@ -65,7 +67,7 @@ test('frame name follows rotation, pan and zoom on a narrow canvas', async ({ pa
   await seedStorage(page, { elements: [
     { id: 'frame', type: 'frame', name: 'Frame', x: 100, y: 150, width: 200, height: 200, angle: Math.PI / 6 },
   ], local: { zoom: 0.75, pan: { x: 30, y: 100 } } });
-  await page.goto('/');
+  await page.goto('/app');
   const label = page.getByRole('button', { name: 'Rename frame: Frame', exact: true });
   await label.click();
   const name = page.getByRole('textbox', { name: 'Frame name', exact: true });
@@ -80,7 +82,7 @@ for (const width of [1280, 375]) for (const zoom of [0.75, 1, 2]) test(`frame re
   await seedStorage(page, { elements: [
     { id: 'frame', type: 'frame', name: 'Cash List', x: 100, y: 150, width: 200, height: 200, angle: Math.PI / 12 },
   ], local: { zoom, pan: { x: width === 375 && zoom === 2 ? -30 : 30, y: 100 } } });
-  await page.goto('/');
+  await page.goto('/app');
   const label = page.getByRole('button', { name: 'Rename frame: Cash List', exact: true });
   const origin = await label.evaluate((button: HTMLButtonElement) => {
     const style = getComputedStyle(button);
@@ -117,8 +119,11 @@ test('menu stays inside a narrow viewport and remains scrollable with keyboard a
   await page.locator('#canvas').focus(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Object actions' }); await expect(menu).toBeVisible();
   const box = (await menu.boundingBox())!;
+  expect(box.width).toBe(230); expect(box.height).toBeLessThanOrEqual(525);
   expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(375); expect(box.y + box.height).toBeLessThanOrEqual(700);
+  expect((await menu.getByRole('menuitem', { name: /^Cut/ }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await menu.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.keyboard.press('End'); await expect(page.getByRole('menuitem', { name: /^Delete/ })).toBeInViewport();
   await page.screenshot({ path: 'artifacts/context-menu-mobile.png' });
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToString } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
-import Page from '../src/app/page.tsx';
+import Page from '../src/app/(editor)/app/page.tsx';
 import { createApp } from './helpers/app.mjs';
 import { createElement } from '../src/scene.ts';
 import { appearanceBootstrap } from '../src/appearance.ts';

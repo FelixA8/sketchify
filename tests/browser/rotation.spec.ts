@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 for (const tool of ['Rectangle', 'Ellipse', 'Diamond', 'Line', 'Arrow', 'Draw', 'Text']) test(`${tool} rotates from its canvas handle and retains the angle after reload`, async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
   await page.getByRole('button', { name: tool, exact: true }).click(); await page.locator('#canvas').focus(); await page.keyboard.press('Enter');
   if (tool === 'Text') { await page.keyboard.type('Rotate me'); await page.getByRole('button', { name: 'Done', exact: true }).click(); }
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');

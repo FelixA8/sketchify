@@ -6,7 +6,7 @@ async function seed(page: Page, theme = 'light', mobile = false) {
     { id: 'one', type: 'rectangle', x: mobile ? 50 : 400, y: 250, width: mobile ? 80 : 120, height: 80 },
     { id: 'two', type: 'ellipse', x: mobile ? 220 : 700, y: 250, width: mobile ? 80 : 120, height: 80 },
   ], local: { theme } });
-  await page.goto('/'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
 }
 async function scene(page: Page) {
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');

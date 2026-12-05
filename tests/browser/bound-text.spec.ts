@@ -9,7 +9,7 @@ const saved = async (page: Page) => {
 for (const mobile of [false, true]) test(`double-click shape labels wrap, re-edit and survive reload on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/app');
   const x = mobile ? 40 : 400, y = mobile ? 220 : 240, width = mobile ? 300 : 480;
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + width, y + 220); await page.mouse.up();
@@ -45,7 +45,7 @@ for (const mobile of [false, true]) for (const tool of ['Rectangle', 'Ellipse', 
       elements: [{ id: 'shape', type: tool.toLowerCase(), x, y, width, height, backgroundColor: mobile ? '#ffc9c9' : 'transparent' }],
       local: { theme: mobile ? 'dark' : 'light' },
     });
-    await page.goto('/'); await waitForInitialSave(page);
+    await page.goto('/app'); await waitForInitialSave(page);
     const original = (await saved(page))[0];
     const editor = page.getByRole('textbox', { name: 'Edit canvas text' });
     await page.locator('#canvas').focus(); await page.keyboard.press('t');

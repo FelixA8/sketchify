@@ -14,7 +14,7 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) test(
   await page.addInitScript(theme => {
     if (!localStorage.getItem('sketchify.scene.v1')) localStorage.setItem('sketchify.scene.v1', JSON.stringify({ elements: [], local: { theme } }));
   }, theme);
-  await page.goto('/');
+  await page.goto('/app');
   await page.locator('[data-tool="arrow"]').click();
   if (mobile) await page.locator('#style-toggle').click();
   await expect(page.locator('#properties .prop-label').filter({ hasText: /^(Background|Arrow type|Stroke width)$/ }))
@@ -62,7 +62,7 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) test(
 
 for (const mobile of [false, true]) for (const theme of ['light', 'dark']) test(`an arrow midpoint creates an editable bend on ${mobile ? 'mobile' : 'desktop'} in ${theme}`, async ({ page }) => {
   await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 });
-  await page.goto('/');
+  await page.goto('/app');
   if (theme === 'dark') {
     await page.getByRole('button', { name: 'Main menu', exact: true }).click();
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
@@ -111,7 +111,7 @@ for (const mobile of [false, true]) for (const theme of ['light', 'dark']) test(
 
 for (const type of ['arrow', 'line']) test(`${type} binds two shapes, follows transforms, detaches, undoes and reloads`, async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/');
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/app');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await drag(page, { x: 350, y: 250 }, { x: 510, y: 350 });
   await page.getByRole('button', { name: 'Ellipse', exact: true }).click();
@@ -146,7 +146,7 @@ for (const type of ['arrow', 'line']) test(`${type} binds two shapes, follows tr
 });
 
 test('mobile arrow snaps to a diamond and follows it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/app');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await drag(page, { x: 50, y: 200 }, { x: 190, y: 290 });
   await page.getByRole('button', { name: 'Diamond', exact: true }).click();
@@ -166,7 +166,7 @@ test('mobile arrow snaps to a diamond and follows it', async ({ page }) => {
 
 for (const theme of ['light', 'dark']) test(`arrow center hints work before drawing and on both endpoint handles in ${theme}`, async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/');
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/app');
   if (theme === 'dark') {
     await page.getByRole('button', { name: 'Main menu', exact: true }).click();
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
@@ -212,7 +212,7 @@ for (const theme of ['light', 'dark']) test(`arrow center hints work before draw
 });
 
 test('mobile center hints follow an arrow from shape to text', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/app');
   await page.locator('[data-tool="rectangle"]').click();
   await drag(page, { x: 50, y: 200 }, { x: 190, y: 290 });
   await page.locator('[data-tool="text"]').click(); await page.mouse.click(60, 460);
@@ -230,7 +230,7 @@ test('mobile center hints follow an arrow from shape to text', async ({ page }) 
 });
 
 test('side midpoint hints snap both arrow handles precisely', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/');
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/app');
   await page.locator('[data-tool="rectangle"]').click();
   await drag(page, { x: 350, y: 250 }, { x: 510, y: 350 });
   await page.locator('[data-tool="text"]').click(); await page.mouse.click(750, 450);

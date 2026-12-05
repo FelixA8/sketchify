@@ -1,2 +1,2 @@
-import Whiteboard from '../whiteboard/Whiteboard';
+import Whiteboard from '../../../whiteboard/Whiteboard';
 export default function Page() { return <Whiteboard />; }

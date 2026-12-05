@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   const captured: string[] = []; errors.set(page, captured);
   page.on('pageerror', error => captured.push(error.message));
   page.on('console', message => { if (message.type() === 'error') captured.push(message.text()); });
-  await page.goto('/'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
 });
 test.afterEach(async ({ page }) => { expect(errors.get(page)).toEqual([]); });
 const scene = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('sketchify.scene.v1') || '{"elements":[]}'));

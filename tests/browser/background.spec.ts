@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 for (const width of [375, 1440]) test(`canvas backgrounds follow theme, selection and reload at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.locator('#app')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.getByRole('button', { name: 'Main menu', exact: true }).click();
   await page.getByRole('button', { name: 'Dark', exact: true }).click();

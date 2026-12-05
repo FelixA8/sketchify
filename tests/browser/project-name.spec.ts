@@ -6,7 +6,7 @@ for (const width of [375, 820, 1440]) for (const theme of ['light', 'dark']) tes
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width, height: 900 });
   await seedStorage(page, { elements: [], local: { theme, iconTextSize: 'large' } });
-  await page.goto('/');
+  await page.goto('/app');
   const label = page.locator('#project-name-button'), input = page.getByRole('textbox', { name: 'Project name', exact: true });
   await expect(label).toBeVisible(); await expect(label).toHaveText('Sketchify');
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
