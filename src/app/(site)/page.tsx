@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { CanvasPreview } from './CanvasPreview';
+import { FeatureSection, repositoryUrl } from './FeatureSection';
 import styles from './landing.module.css';
 
 const title = 'Online Whiteboard for Hand-Drawn Diagrams | Sketchify';
@@ -49,6 +50,7 @@ export default function HomePage() {
             <p>Sketch a flowchart, lay out a wireframe, or get an idea out of your head. Your drawings stay in your browser.</p>
             <div className={styles.heroAction}>
               <Link href="/app" prefetch={false} className={styles.primaryButton}>Open whiteboard</Link>
+              <a className={styles.secondaryButton} href={repositoryUrl}>View on GitHub</a>
               <span>No account needed</span>
             </div>
           </div>
@@ -86,6 +88,8 @@ export default function HomePage() {
             <code>launch-plan.sketchify</code>
           </a>
         </section>
+
+        <FeatureSection />
       </main>
 
       <footer id="contacts" className={`${styles.shell} ${styles.footer}`}>
@@ -104,7 +108,7 @@ export default function HomePage() {
           <div>
             <h2>Resources</h2>
             <ul>
-              <li><a href="https://github.com/FelixA8/sketchify">GitHub repository</a></li>
+              <li><a href={repositoryUrl}>GitHub repository</a></li>
               <li><a href="/examples/launch-plan.sketchify" download>Editable example</a></li>
             </ul>
           </div>
