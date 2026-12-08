@@ -77,6 +77,26 @@ test('frame name follows rotation, pan and zoom on a narrow canvas', async ({ pa
   await name.fill('   '); await name.press('Enter'); expect((await scene(page))[0].name).toBe('Frame');
 });
 
+test('dragging a rotated frame name moves the frame and its contents at the current zoom', async ({ page }) => {
+  const angle = Math.PI / 6;
+  await seedStorage(page, { elements: [
+    { id: 'frame', type: 'frame', name: 'Notes', x: 360, y: 200, width: 220, height: 180, angle },
+    { id: 'child', type: 'rectangle', frameId: 'frame', x: 440, y: 260, width: 60, height: 50 },
+  ], local: { zoom: 1.5, pan: { x: 30, y: 20 } } });
+  await page.goto('/app');
+  const label = page.getByRole('button', { name: 'Rename frame: Notes', exact: true });
+  const box = (await label.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole('textbox', { name: 'Frame name', exact: true })).toBeHidden();
+  const [frame, child] = await scene(page);
+  expect(frame).toMatchObject({ x: 420, y: 240, angle });
+  expect(child).toMatchObject({ x: 500, y: 300, frameId: 'frame' });
+});
+
 for (const width of [1280, 375]) for (const zoom of [0.75, 1, 2]) test(`frame rename keeps its text position at ${width}px and ${zoom} zoom`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await seedStorage(page, { elements: [

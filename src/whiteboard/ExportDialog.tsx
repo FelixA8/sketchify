@@ -14,7 +14,8 @@ export function ExportDialog() {
   const [copying, setCopying] = useState(false), [feedback, setFeedback] = useState(false);
   const preview = useRef<HTMLDivElement>(null), backgroundInput = useRef<HTMLInputElement>(null);
   const elements = useMemo(() => visibleElements(selected ? selectionWithChildren(s.elements, s.selected) : s.elements, s.layers, s.elements), [s.elements, s.layers, s.selected, selected]);
-  const dimensions = exportDimensions(elements, scale);
+  const [rasterDimensions, setRasterDimensions] = useState<ReturnType<typeof exportDimensions> | null>(null);
+  const dimensions = rasterDimensions ?? exportDimensions(elements, scale);
 
   useLayoutEffect(() => {
     let active = true;
@@ -26,6 +27,7 @@ export function ExportDialog() {
       if (!active || !elements.length) return;
       try {
         run(a => {
+          setRasterDimensions(exportDimensions(a.files.rasterElements(elements), scale));
           const canvas = a.files.pngCanvas(elements, background, a.state, { scale, dark, maxDimension: 1200 });
           canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Export preview');
           preview.current?.replaceChildren(canvas);

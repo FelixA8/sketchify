@@ -1,3 +1,5 @@
+import { isNumberBlock } from '../formulas';
+import { flattenNumberBlocks } from '../number-blocks';
 import { exportScene, importScene, sceneBounds, unrotatedBounds } from '../scene';
 import { svg as textSVG } from '../text';
 import { renderPaths } from '../strokes';
@@ -8,7 +10,7 @@ import { fontsForExport, type EmbeddedFont } from '../fonts';
 import { snapshot, type State } from './store';
 import { imagesReady, loadImages } from '../images';
 import { blankPage, projectData, readProject, type Layers, type Project } from './project';
-import { visibleElements } from './layers';
+import { elementKey, groupKey, visibleElements } from './layers';
 import { CANVAS_BACKGROUNDS } from '../appearance';
 import { noteDate } from '../notes';
 export interface ExportOptions { scale?: number; dark?: boolean; maxDimension?: number; canvasBackground?: string }
@@ -67,16 +69,26 @@ export class FileActions {
     const elements = format === 'json' ? all : visibleElements(all, a.state.layers, a.state.elements);
     if (!elements.length) { a.toast('No visible elements to export. Show a layer or change the export scope.', true); return; }
     if (format === 'json') {
-      this.download(exportScene(elements, { viewBackgroundColor: a.state.background, sketchifyLayers: a.state.layers }), 'application/json', 'excalidraw');
+      const blocks = new Set(elements.filter(element => element.type === 'rectangle' && isNumberBlock(element)).map(block => block.id));
+      const staticElements = flattenNumberBlocks(elements, a.ctx, true);
+      const layers = { ...a.state.layers };
+      for (const element of staticElements) if (blocks.has(element.id)) {
+        const layer = layers[elementKey(element.id)];
+        if (layer?.hidden || layer?.locked) {
+          layers[groupKey(element.groupIds[0])] = { hidden: layer.hidden, locked: layer.locked };
+        }
+      }
+      this.download(exportScene(staticElements, { viewBackgroundColor: a.state.background, sketchifyLayers: layers }), 'application/json', 'excalidraw');
       a.toast('Editable page exported.');
     }
     else if (format === 'svg') {
       options = { ...options, canvasBackground: exportBackground(a.state.background, options.dark ?? false) };
       const color = background ? options.canvasBackground ?? null : null;
-      if (elements.some(e => e.type === 'text' && [1, 5].includes(e.fontFamily))) {
-        a.toast('Preparing SVG…'); void this.handwrittenSVG(snapshot(elements), color, options);
+      const staticElements = flattenNumberBlocks(snapshot(elements), a.ctx, false, options.dark);
+      if (staticElements.some(e => e.type === 'text' && [1, 5].includes(e.fontFamily))) {
+        a.toast('Preparing SVG…'); void this.handwrittenSVG(staticElements, color, options);
       }
-      else { this.download(svgDocument(elements, color, a.ctx, [], options), 'image/svg+xml', 'svg'); a.toast('SVG exported.'); }
+      else { this.download(svgDocument(staticElements, color, a.ctx, [], options), 'image/svg+xml', 'svg'); a.toast('SVG exported.'); }
     }
     else { a.toast('Preparing PNG…'); this.png(elements, background, this.exportState(), options); }
   }
@@ -101,8 +113,11 @@ export class FileActions {
       if (!this.disposed) a.toast('PNG copied to clipboard.');
     } catch { if (!this.disposed) a.toast('Could not copy the image. Allow clipboard access in your browser, or download PNG instead.', true); }
   }
+  rasterElements(elements: Element[], state = this.app.state, dark = false) {
+    return flattenNumberBlocks(visibleElements(elements, state.layers, state.elements), this.app.ctx, false, dark);
+  }
   pngCanvas(elements: Element[], background: boolean, state = this.app.state, options: ExportOptions = {}) {
-    elements = visibleElements(elements, state.layers, state.elements);
+    elements = this.rasterElements(elements, state, options.dark);
     const { bounds: b, scale, width, height } = exportDimensions(elements, options.scale, options.maxDimension), padding = 24;
     state = { ...state, theme: options.dark ? 'dark' : 'light', background: exportBackground(state.background, options.dark ?? false) };
     const output = document.createElement('canvas'); output.width = width; output.height = height;

@@ -6,7 +6,7 @@ const groups: { title: string; items: { key: Preference | 'grid'; label: string;
   { title: 'Canvas', items: [
     { key: 'minimap', label: 'Minimap', description: 'See your drawing at a glance. Click to navigate.' },
     { key: 'canvasProperties', label: 'Canvas & shape properties', description: 'Show storage, dimensions, and selection details.' },
-    { key: 'grid', label: 'Grid', description: 'Show the dot grid and snap objects into place.', shortcut: "⌘'" },
+    { key: 'grid', label: 'Grid', description: 'Show grid lines and snap objects to them.', shortcut: "⌘'" },
   ] },
   { title: 'Drawing', items: [
     { key: 'arrowBinding', label: 'Arrow binding', description: 'Attach arrows and lines to shapes as you draw.' },

@@ -1,12 +1,15 @@
 import { bounds, createElement, safeTextLink } from '../scene';
 import { TextEditor } from '../text-editor';
-import { font, layout, markRange, rangeMarks } from '../text';
+import { font, layout, markRange, rangeMarks, replaceRange } from '../text';
 import type { Element, Mark, Point } from '../types';
 import type { Controller } from './controller';
-import { snapshot, type State } from './store';
+import { snapshot, type FormulaEditData, type State } from './store';
 import { ink, selectionHandles } from './canvas';
 import { fitBoundText, textContainer } from '../bound-text';
 import { layerModel } from './layers';
+import { changedFormulaText, editFormula, formulaOwner, replaceFormulaText, type ResultFormat } from '../formulas';
+import { bindFormulaText, editFormulaText, inlineFormulas, singleFormulaRange } from '../formula-text';
+import { formulaSuggestions, replaceDisplayedText } from './number-session';
 
 export function selectedText(s: State) {
   if (s.editing || s.selected.size !== 1 || s.gesture || s.preferences.zenMode || s.dialog) return;
@@ -20,6 +23,7 @@ export const wholeTextMarks = (element: Element) => rangeMarks(element.text, ele
 
 export class TextSession {
   readonly editor: TextEditor;
+  private formulaVersions = new WeakMap<object, FormulaEditData>();
   private baselineOffsets = new Map<string, number>();
   constructor(readonly app: Controller) {
     this.editor = new TextEditor(app.get('text-editor'), () => app.run(() => this.sync()), () => app.run(() => this.formatting()), () => app.run(() => this.openLink()));
@@ -37,37 +41,105 @@ export class TextSession {
     if (!label && parent?.frameId) element.frameId = parent.frameId;
     if (parent?.type === 'stickynote') Object.assign(element, { strokeColor: parent.strokeColor, opacity: parent.opacity, fontSize: parent.fontSize, fontFamily: parent.fontFamily, baseFontSize: parent.fontSize });
     if (parent && textContainer(parent)) Object.assign(element, { containerId: parent.id, textAlign: label?.textAlign ?? parent.textAlign ?? 'center', verticalAlign: label?.verticalAlign ?? parent.verticalAlign ?? 'middle' });
-    s.editing = { id: element.id, element, fresh: !label, ...(parent && textContainer(parent) ? { container: snapshot(parent) } : {}) }; s.selected.clear();
+    const data = formulaOwner(element, s.elements).numberBlock;
+    const template = element.formulaText && editFormulaText(element.formulaText, s.elements);
+    const source = data && (data.input.startsWith('=') || data.format && data.input) ? editFormula(data.input, data.references, s.elements) : undefined;
+    const format = snapshot(data?.format);
+    if (template) Object.assign(element, template.source);
+    else if (source) replaceDisplayedText(element, source.input);
+    const literalPrefix = !source?.input.startsWith('=') && element.text.startsWith('=') ? '=' : element.text.startsWith("'=") ? "'=" : undefined;
+    s.editing = { id: element.id, element, fresh: !label, ...(parent && textContainer(parent) ? { container: snapshot(parent) } : {}),
+      formulaData: { references: template?.references ?? source?.references ?? [], formats: template?.formats ?? [], format }, literalPrefix };
+    s.selected.clear(); s.numberHint = null;
     a.get('text-editor').hidden = false; s.linkTarget = null;
-    this.editor.load(element); if (innerWidth > 760) s.panel = true;
+    this.editor.load(element);
+    const singleFormula = template && singleFormulaRange(element.text);
+    if (singleFormula) this.editor.select(singleFormula.end - 1);
+    this.updateFormula(); this.formulaVersions = new WeakMap(); this.rememberFormula();
+    if (innerWidth > 760) s.panel = true;
     this.resize(); a.get('text-editor').focus({ preventScroll: true });
   }
   resize() {
-    const a = this.app, s = a.state; if (!s.editing) return;
-    const editor = a.get('text-editor'), element = s.editing.element;
+    const a = this.app, s = a.state, editing = s.editing; if (!editing) return;
+    const editor = a.get('text-editor'), { element, formula } = editing;
     Object.assign(element, this.editor.model);
-    if (s.editing.container) {
+    const singleLine = !!formula && !formula.inline || !!singleFormulaRange(element.text);
+    const hasFormula = singleLine || inlineFormulas(element.text).length > 0;
+    const display = hasFormula ? { ...element } : element;
+    if (editing.container) {
       const parent = s.elements.find(parent => parent.id === element.containerId)!;
-      if (parent.type !== 'stickynote') s.editing.container = snapshot(parent);
-      fitBoundText(element, s.editing.container, a.ctx);
-      if (parent.type === 'rectangle') Object.assign(s.editing.container, { textAlign: element.textAlign, verticalAlign: element.verticalAlign });
-    } else if (element.angle) a.measure(element);
-    editor.style.left = `${element.x * s.zoom + s.pan.x}px`; editor.style.top = `${element.y * s.zoom + s.pan.y}px`;
-    const editorFont = font({ ...element, fontSize: element.fontSize * s.zoom });
+      if (parent.type !== 'stickynote') editing.container = snapshot(parent);
+      const container = hasFormula ? snapshot(editing.container) : editing.container;
+      if (singleLine) {
+        // Position a single editable line without resizing the shape for the source expression.
+        const line = { ...display, text: '=', textSpans: [] };
+        fitBoundText(line, container, a.ctx);
+        Object.assign(display, { x: line.x, y: line.y, width: line.width, height: line.height, angle: line.angle, textWidth: line.textWidth });
+      } else fitBoundText(display, container, a.ctx);
+      if (!hasFormula && parent.type === 'rectangle') Object.assign(container, { textAlign: element.textAlign, verticalAlign: element.verticalAlign });
+    } else if (display.angle) a.measure(display);
+    const editorX = display.x * s.zoom + s.pan.x;
+    const left = hasFormula ? Math.min(editorX, a.width - 48) : editorX;
+    const availableWidth = Math.max(8, a.width - Math.max(0, left) - 8);
+    let measured = layout(singleLine ? { ...display, textWidth: undefined } : display, a.ctx);
+    if (hasFormula && !singleLine && measured.width * s.zoom > availableWidth) {
+      display.textWidth = availableWidth / s.zoom;
+      measured = layout(display, a.ctx);
+    }
+    const textWidth = Math.ceil(measured.width * s.zoom);
+    const originalWidth = (display.textWidth ?? 0) * s.zoom;
+    const width = singleLine ? Math.min(Math.max(originalWidth, textWidth + 2), availableWidth)
+      : display.textWidth ? measured.width * s.zoom : textWidth;
+    editor.toggleAttribute('data-single-line-formula', singleLine);
+    editor.toggleAttribute('data-formula-extended', singleLine && originalWidth > 0 && width > originalWidth);
+    editor.style.left = `${left}px`;
+    editor.style.top = `${display.y * s.zoom + s.pan.y}px`;
+    const editorFont = font({ ...display, fontSize: display.fontSize * s.zoom });
     editor.style.font = editorFont; editor.style.lineHeight = '1.25';
-    editor.style.whiteSpace = element.textWidth ? 'pre-wrap' : 'pre'; editor.style.overflowWrap = 'anywhere';
-    editor.style.textAlign = element.textAlign ?? 'left';
+    editor.style.whiteSpace = display.textWidth && !singleLine ? 'pre-wrap' : 'pre'; editor.style.overflowWrap = 'anywhere';
+    editor.style.textAlign = singleLine && textWidth >= width ? 'left' : display.textAlign ?? 'left';
     const baselineOffset = this.baselineOffset(editor, editorFont);
-    editor.style.transformOrigin = `${element.width * s.zoom / 2}px ${element.height * s.zoom / 2}px`;
-    editor.style.transform = `${element.angle ? `rotate(${element.angle}rad) ` : ''}translateY(${baselineOffset}px)`;
+    editor.style.transformOrigin = `${display.width * s.zoom / 2}px ${display.height * s.zoom / 2}px`;
+    editor.style.transform = `${display.angle ? `rotate(${display.angle}rad) ` : ''}translateY(${baselineOffset}px)`;
     editor.style.setProperty('--text-baseline-offset', `${baselineOffset}px`);
-    editor.style.color = ink(s, element.strokeColor); editor.style.opacity = String(element.opacity / 100);
+    editor.style.color = ink(s, display.strokeColor); editor.style.opacity = String(display.opacity / 100);
     editor.style.setProperty('--text-link', s.theme === 'dark' ? '#74c0fc' : '#1971c2');
-    const measured = layout({ ...element, ...this.editor.model }, a.ctx);
     editor.style.setProperty('--text-content-height', `${measured.contentHeight * s.zoom}px`);
-    editor.style.width = `${Math.max(1, element.textWidth ? measured.width * s.zoom : Math.ceil(measured.width * s.zoom))}px`;
-    editor.style.height = `${Math.ceil(measured.height * s.zoom)}px`; editor.scrollLeft = 0;
-    this.formatting();
+    editor.style.width = `${Math.max(1, width)}px`;
+    editor.style.height = `${Math.ceil(measured.height * s.zoom)}px`;
+    if (singleLine) this.revealFormulaCaret(editor);
+    else editor.scrollLeft = 0;
+    if (formula) this.positionFormulaSuggestions();
+    else { s.marks = this.editor.activeMarks(); this.positionFormatting(); }
+  }
+  private revealFormulaCaret(editor: HTMLElement) {
+    const selection = document.getSelection(), node = selection?.focusNode;
+    if (editor.scrollWidth <= editor.clientWidth || !node || !editor.contains(node)) return;
+    const caret = document.createRange();
+    caret.setStart(node, selection.focusOffset);
+    const point = caret.getBoundingClientRect(), box = editor.getBoundingClientRect();
+    if (point.right > box.right - 4) editor.scrollLeft += point.right - box.right + 4;
+    else if (point.left < box.left) editor.scrollLeft += point.left - box.left;
+  }
+  positionFormulaSuggestions() {
+    const a = this.app, panel = a.get('formula-suggestions');
+    if (panel.hidden) return;
+    const editor = a.get('text-editor').getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const left = (viewport?.offsetLeft ?? 0) + 10, top = (viewport?.offsetTop ?? 0) + 10;
+    const width = Math.max(0, (viewport?.width ?? a.width) - 20);
+    const viewportBottom = top + (viewport?.height ?? a.height) - 10;
+    const toolbarTop = a.width <= 760 && !a.state.preferences.zenMode ? a.get('toolbar').getBoundingClientRect().top : viewportBottom;
+    const bottom = Math.max(top, Math.min(viewportBottom, toolbarTop) - 10);
+    panel.style.maxWidth = `${width}px`;
+    const above = Math.max(top, Math.min(bottom, editor.top - 5));
+    const below = Math.max(top, Math.min(bottom, editor.bottom + 5));
+    const height = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+    const openBelow = bottom - below >= height || bottom - below >= above - top;
+    const available = openBelow ? bottom - below : above - top;
+    panel.style.left = `${Math.max(left, Math.min(editor.left, left + width - panel.offsetWidth))}px`;
+    panel.style.maxHeight = `${available}px`;
+    panel.style.top = `${openBelow ? below : above - Math.min(height, available)}px`;
   }
   private baselineOffset(editor: HTMLElement, canvasFont: string) {
     const key = `${editor.style.font}/${editor.style.lineHeight}`;
@@ -88,11 +160,56 @@ export class TextSession {
     const offset = ascent - topAscent - baseline;
     this.baselineOffsets.set(key, offset); return offset;
   }
-  sync() { if (this.app.state.editing) { Object.assign(this.app.state.editing.element, this.editor.model); this.resize(); } }
+  rememberFormula() {
+    const data = this.app.state.editing?.formulaData, entry = this.editor.entries[this.editor.index];
+    if (data && entry) this.formulaVersions.set(entry, snapshot(data));
+  }
+  sync() {
+    const s = this.app.state, editing = s.editing;
+    if (!editing) return;
+    const value = this.editor.model.text;
+    if (editing.literalPrefix && !value.startsWith(editing.literalPrefix)) delete editing.literalPrefix;
+    const entry = this.editor.entries[this.editor.index], saved = entry && this.formulaVersions.get(entry);
+    const change = changedFormulaText(editing.element.text, value, this.editor.changeRange);
+    const { references, formats, format } = snapshot(editing.formulaData);
+    editing.formulaData = saved ? snapshot(saved) : {
+      references: replaceFormulaText(references, change.start, change.end, change.inserted),
+      formats: replaceFormulaText(formats, change.start, change.end, change.inserted), format,
+    };
+    s.numberHint = null;
+    Object.assign(editing.element, this.editor.model);
+    this.updateFormula(true);
+    this.rememberFormula();
+    this.resize();
+  }
   formatting() {
     const a = this.app, s = a.state; if (!s.editing) return;
-    s.marks = this.editor.activeMarks();
-    this.positionFormatting();
+    const wasActive = !!s.editing.formula;
+    this.updateFormula();
+    if (wasActive !== !!s.editing.formula) this.resize();
+    else if (!s.editing.formula) { s.marks = this.editor.activeMarks(); this.positionFormatting(); }
+  }
+  private updateFormula(reset = false) {
+    const s = this.app.state, editing = s.editing;
+    if (!editing) return;
+    const { text } = this.editor.model, { start, end } = this.editor.savedSelection;
+    const standalone = text.startsWith('=') && !editing.literalPrefix;
+    const inline = !standalone ? inlineFormulas(text).find(range => start >= range.start + 2 && end <= range.end - 1) : undefined;
+    const previous = editing.formula;
+    if (!standalone && !inline) { delete editing.formula; return; }
+    if (!reset && previous?.start === start && previous.end === end && previous.inline?.start === inline?.start) return;
+    editing.formula = { start, end, inline, active: -1 };
+    s.linkTarget = null;
+  }
+  setResultFormat(format: ResultFormat) {
+    const editing = this.app.state.editing, draft = editing?.formula;
+    if (!editing || !draft) return;
+    const data = editing.formulaData, inline = draft.inline;
+    if (inline) {
+      const formats = snapshot(data.formats).filter(entry => entry.start !== inline.start);
+      data.formats = [...formats, { start: inline.start, end: inline.start + 2, format }];
+    } else data.format = format;
+    this.rememberFormula();
   }
   positionFormatting() {
     const a = this.app, s = a.state, element = s.editing?.element ?? selectedText(s);
@@ -120,6 +237,8 @@ export class TextSession {
   }
   private formatWholeText(element: Element, mark: Mark, value: string | boolean) {
     element.textSpans = markRange(element.text, element.textSpans, 0, element.text.length, mark, value);
+    const source = element.formulaText?.source;
+    if (source) source.textSpans = markRange(source.text, source.textSpans, 0, source.text.length, mark, value);
     this.app.measure(element);
     this.app.commit();
   }
@@ -132,7 +251,7 @@ export class TextSession {
   }
   openLink() {
     const a = this.app, s = a.state, element = s.editing?.element ?? selectedText(s);
-    if (!element) return;
+    if (!element || s.editing?.formula) return;
     const marks = s.editing ? this.editor.activeMarks() : wholeTextMarks(element);
     const caret = this.editor.savedSelection;
     if (s.editing && caret.start === caret.end && marks.link) {
@@ -165,24 +284,45 @@ export class TextSession {
     const a = this.app, s = a.state, editing = s.editing; if (!editing) return;
     // Materialize before removing the draft; editor callbacks may update the store again.
     const element = snapshot(editing.element), id = editing.id, fresh = editing.fresh, container = editing.container && snapshot(editing.container);
-    s.editing = null; s.linkTarget = null;
+    s.editing = null; s.linkTarget = null; s.numberHint = null;
     a.get('text-editor').hidden = true; if (!s.locked) s.tool = 'selection';
     if (!cancel) {
       Object.assign(element, this.editor.model);
-      if (element.text.trim()) {
+      const escapeEquals = !editing.literalPrefix && element.text.startsWith("'=");
+      if (escapeEquals) Object.assign(element, replaceRange(element, 0, 1, ''));
+      const data = snapshot(editing.formulaData);
+      let { references, formats } = data;
+      if (escapeEquals) {
+        references = replaceFormulaText(references, 0, 1, 0);
+        formats = replaceFormulaText(formats, 0, 1, 0);
+      }
+      const standalone = element.text.startsWith('=') && !editing.literalPrefix && !escapeEquals;
+      const originalText = s.elements.find(item => item.id === id)?.text;
+      const template = !standalone && (element.formulaText || originalText !== element.text)
+        ? bindFormulaText({ text: element.text, textSpans: element.textSpans }, s.elements, references, formats) : undefined;
+      if (template) element.formulaText = template;
+      else delete element.formulaText;
+      a.numbers.applyInput(element, container, standalone ? references : undefined, editing.pickedNames, data.format);
+      if (element.text.trim() || container && element.numberBlock) {
         if (container) {
-          fitBoundText(element, container, a.ctx);
+          if (!standalone && !template && element.text.trim()) fitBoundText(element, container, a.ctx);
           const parent = s.elements.find(parent => parent.id === container.id)!;
           Object.assign(parent, container);
           parent.boundElements = [...(Array.isArray(parent.boundElements) ? parent.boundElements.filter(bound => bound.id !== id) : []), { id, type: 'text' }];
-        } else a.measure(element);
-        if (fresh) s.elements.push(element); else Object.assign(s.elements.find(e => e.id === id)!, element);
+        } else if (!standalone && !template) a.measure(element);
+        if (fresh) s.elements.push(element);
+        else {
+          const existing = s.elements.find(e => e.id === id)!;
+          if (!template) delete existing.formulaText;
+          Object.assign(existing, element);
+        }
         a.objects.select(container?.id ?? id);
       } else {
         s.elements = s.elements.filter(e => e.id !== id);
         const parent = s.elements.find(parent => parent.id === element.containerId);
         if (parent && Array.isArray(parent.boundElements)) parent.boundElements = parent.boundElements.filter(bound => bound.id !== id);
         if (parent) {
+          if (container?.type === 'rectangle' && container.numberBlock) parent.numberBlock = container.numberBlock;
           if (container?.type === 'stickynote') Object.assign(parent, container);
           a.objects.select(parent.id);
         }
@@ -190,13 +330,49 @@ export class TextSession {
       a.commit();
     } else if (container || !fresh) a.objects.select(container?.id ?? id);
   }
+  private submitFormula(acceptSuggestion: boolean) {
+    const a = this.app, active = a.state.editing?.formula?.active ?? -1;
+    const suggestion = acceptSuggestion ? formulaSuggestions(a.state)[active] : undefined;
+    if (suggestion) a.numbers.pick(suggestion);
+    else { this.finish(); a.canvas.focus(); }
+  }
   mount() {
     const a = this.app;
-    a.listen(a.get('text-editor'), 'blur', event => { if (!(event.relatedTarget as HTMLElement | null)?.closest('#properties, #text-formatting')) this.finish(); });
+    a.listen(a.get('text-editor'), 'blur', event => { if (!(event.relatedTarget as HTMLElement | null)?.closest('#properties, #text-formatting, #formula-suggestions')) this.finish(); });
+    a.listen(a.get('text-editor'), 'beforeinput', event => {
+      if (event.isComposing || !a.state.editing) return;
+      if (a.state.editing.formula && ['insertParagraph', 'insertLineBreak'].includes(event.inputType)) {
+        event.preventDefault(); this.submitFormula(true); return;
+      }
+      if (event.inputType !== 'insertText') return;
+      const { start, end } = this.editor.captureSelection(), { text } = this.editor.model;
+      if (start !== end) return;
+      const opening = event.data;
+      if ((!text.startsWith('=') || a.state.editing.literalPrefix) && (opening === '=' && text[start - 1] === '[' || opening === '[=')) {
+        event.preventDefault();
+        this.editor.insert(opening + (text[start] === ']' ? '' : ']'), undefined, undefined, opening.length);
+      } else if (event.data === ']' && text[start] === ']' && a.state.editing.formula?.inline) {
+        event.preventDefault(); this.editor.select(start + 1); this.formatting();
+      }
+    }, { capture: true });
     a.listen(a.get('text-editor'), 'keydown', event => {
-      if (event.isComposing) return;
-      if (event.key === 'Escape') { event.stopPropagation(); this.finish(true); a.canvas.focus(); }
-      else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); this.finish(); a.canvas.focus(); }
+      if (event.isComposing || event.keyCode === 229) return;
+      const formula = a.state.editing?.formula;
+      if (event.key === 'Escape') { event.stopPropagation(); this.finish(true); a.canvas.focus(); return; }
+      if (formula && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+        const suggestions = formulaSuggestions(a.state);
+        if (suggestions.length && event.key !== 'Enter') {
+          event.preventDefault();
+          formula.active = event.key === 'ArrowDown' ? (formula.active + 1) % suggestions.length : (formula.active < 1 ? suggestions.length - 1 : formula.active - 1);
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          this.submitFormula(!event.ctrlKey && !event.metaKey);
+          return;
+        }
+      }
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); this.finish(); a.canvas.focus(); }
     });
     a.listen(a.get('text-formatting'), 'pointerdown', event => {
       if (a.state.editing && (event.target as HTMLElement).closest('button')) { event.preventDefault(); this.editor.captureSelection(); }
@@ -211,7 +387,12 @@ export class TextSession {
     a.listen(document, 'pointerdown', event => {
       if (!a.state.editing && !(event.target as HTMLElement).closest('#text-formatting')) a.state.linkTarget = null;
     });
-    a.listen(window, 'resize', () => this.positionFormatting());
+    a.listen(window, 'resize', () => a.state.editing ? this.resize() : this.positionFormatting());
+    a.listen(a.root, 'scroll', () => this.positionFormulaSuggestions());
+    if (window.visualViewport) {
+      a.listen(window.visualViewport, 'resize', () => this.positionFormulaSuggestions());
+      a.listen(window.visualViewport, 'scroll', () => this.positionFormulaSuggestions());
+    }
     a.listen(a.get('properties'), 'pointerdown', event => { if (a.state.editing && (event.target as HTMLElement).closest('button')) event.preventDefault(); });
     a.listen(a.get('style-toggle'), 'pointerdown', event => { if (a.state.editing) event.preventDefault(); });
   }

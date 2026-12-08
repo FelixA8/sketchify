@@ -1,4 +1,6 @@
 import type { Style, Element, Point, Box, Marks, TextSpan, ImportResult } from './types';
+import { assignFormulaName, isNumberBlock, numericValue, readNumberBlock } from './formulas';
+import { readFormulaText } from './formula-text';
 import { isImageData } from './images';
 import { NOTE_SIZE, NOTE_MIN_SIZE, NOTE_BACKGROUND, NOTE_INK } from './notes';
 import { pointsOnBezierCurves } from 'points-on-curve';
@@ -202,16 +204,19 @@ function exportScene(elements: Element[], appState: Record<string, unknown> = {}
   return JSON.stringify({ type: 'excalidraw', version: 2, source: 'sketchify-local', elements: exported, appState, files }, null, 2);
 }
 
-function importScene(raw: unknown): ImportResult {
-  const data = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { elements?: Element[]; appState?: Record<string, unknown>; files?: Record<string, { dataURL?: unknown }> } | null;
+function importScene(raw: unknown, native = false): ImportResult {
+  type ImportedElement = Omit<Element, 'type' | 'numberBlock'> & { type: Element['type'] | 'numberblock'; numberBlock?: Element['numberBlock'] & { label?: string } };
+  const data = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { elements?: ImportedElement[]; appState?: Record<string, unknown>; files?: Record<string, { dataURL?: unknown }> } | null;
   if (!data || !Array.isArray(data.elements)) throw new Error('This file does not contain an Excalidraw scene.');
   let skipped = 0;
   const color = (value: unknown, fallback: string) => typeof value === 'string' && (/^#[\da-f]{3,8}$/i.test(value) || value === 'transparent') ? value : fallback;
+  const legacyLabels = new Map<Element, string>();
   const elements = data.elements.filter(e => !e?.isDeleted).flatMap<Element>(e => {
-    if (!e || !TOOLS.includes(e.type) || ['selection', 'hand', 'eraser'].includes(e.type)) { skipped++; return []; }
+    const legacy = e?.type === 'numberblock', type = e?.type === 'numberblock' ? 'rectangle' : e?.type;
+    if (!e || !type || !TOOLS.includes(type) || ['selection', 'hand', 'eraser'].includes(type) || (legacy && !native)) { skipped++; return []; }
     const imageData = e.type === 'image' ? e.imageData ?? data.files?.[e.fileId ?? '']?.dataURL : undefined;
     if (e.type === 'image' && !isImageData(imageData)) { skipped++; return []; }
-    return [{ ...createElement(e.type, finite(e.x), finite(e.y), { seed: finite(e.seed, 1) }), ...e,
+    const element: Element = { ...createElement(type, finite(e.x), finite(e.y), { seed: finite(e.seed, 1) }), ...e, type,
       id: typeof e.id === 'string' && e.id ? e.id : uid(),
       groupIds: [...new Set((Array.isArray(e.groupIds) ? e.groupIds : []).filter((id): id is string => typeof id === 'string' && id.length > 0))],
       x: finite(e.x), y: finite(e.y), width: finite(e.width), height: finite(e.height),
@@ -224,6 +229,7 @@ function importScene(raw: unknown): ImportResult {
       fontSize: Math.max(8, Math.min(500, finite(e.fontSize, 24))), fontFamily: [1, 2, 3, 5].includes(e.fontFamily) ? e.fontFamily : DEFAULT_STYLE.fontFamily,
       text: typeof e.text === 'string' ? e.text : '',
       ...(e.type === 'stickynote' ? { created: typeof e.created === 'number' && Number.isFinite(e.created) && Math.abs(e.created) <= 8.64e15 ? e.created : null, width: Math.max(NOTE_MIN_SIZE, finite(e.width, NOTE_SIZE)), height: Math.max(NOTE_MIN_SIZE, finite(e.height, NOTE_SIZE)), baseHeight: Math.max(NOTE_MIN_SIZE, finite(e.baseHeight, finite(e.height, NOTE_SIZE))), backgroundColor: color(e.backgroundColor, NOTE_BACKGROUND) === 'transparent' ? NOTE_BACKGROUND : color(e.backgroundColor, NOTE_BACKGROUND), fillStyle: 'solid', roughness: 0, textAlign: e.textAlign === 'left' || e.textAlign === 'right' ? e.textAlign : 'center', verticalAlign: e.verticalAlign === 'top' || e.verticalAlign === 'bottom' ? e.verticalAlign : 'middle' } : {}),
+      ...(legacy ? { width: Math.max(1, finite(e.width, 184)), height: Math.max(1, finite(e.height, 82)) } : {}),
       ...(e.type === 'text' && e.baseFontSize != null ? { baseFontSize: Math.max(16, Math.min(500, finite(e.baseFontSize, e.fontSize))) } : {}),
       ...(['text', 'rectangle'].includes(e.type) && e.textAlign !== undefined ? { textAlign: ['center', 'right'].includes(e.textAlign) ? e.textAlign : 'left' as const } : {}),
       ...(['text', 'rectangle'].includes(e.type) && e.verticalAlign !== undefined ? { verticalAlign: ['middle', 'bottom'].includes(e.verticalAlign) ? e.verticalAlign : 'top' as const } : {}),
@@ -231,10 +237,54 @@ function importScene(raw: unknown): ImportResult {
       ...(e.locked !== undefined ? { locked: e.locked === true } : {}),
       ...(e.type === 'image' ? { imageData: imageData as string, status: 'saved' as const, scale: [e.scale?.[0] === -1 ? -1 : 1, e.scale?.[1] === -1 ? -1 : 1] as [number, number] } : {}),
       ...(e.type === 'text' && e.textWidth !== undefined ? { textWidth: typeof e.textWidth === 'number' && Number.isFinite(e.textWidth) && e.textWidth > 0 ? Math.max(8, Math.min(10000, e.textWidth)) : undefined } : {}),
-      ...(e.type === 'text' ? { textSpans: normalizeTextSpans(typeof e.text === 'string' ? e.text : '', e.textSpans) } : {}), angle: finite(e.angle) }];
+      ...(e.type === 'text' ? { textSpans: normalizeTextSpans(typeof e.text === 'string' ? e.text : '', e.textSpans) } : {}), angle: finite(e.angle) };
+    if (native && (type === 'rectangle' && (legacy || e.numberBlock) || type === 'text' && e.numberBlock?.inline === true)) element.numberBlock = readNumberBlock(e.numberBlock);
+    else if (Object.hasOwn(element, 'numberBlock')) delete element.numberBlock;
+    if (native && type === 'text' && e.formulaText) element.formulaText = readFormulaText(e.formulaText);
+    else if (Object.hasOwn(element, 'formulaText')) delete element.formulaText;
+    if (legacy && typeof e.numberBlock?.label === 'string' && e.numberBlock.label.trim()) {
+      legacyLabels.set(element, e.numberBlock.label.trim().slice(0, 100));
+    }
+    return [element];
   });
   const ids = new Set();
   for (const element of elements) { if (ids.has(element.id)) element.id = uid(); ids.add(element.id); }
+  const names = new Set<string>();
+  const blocks = elements.filter(isNumberBlock);
+  const reserved = new Set(blocks.map(block => block.numberBlock.name.toLowerCase()).filter(Boolean));
+  const bodies = new Map(elements.flatMap(element => element.type === 'text' && element.containerId ? [[element.containerId, element] as const] : []));
+  for (const block of blocks) {
+    const data = block.numberBlock, { name } = data;
+    if (!name || names.has(name.toLowerCase())) data.name = assignFormulaName(legacyLabels.get(block) ?? '', reserved, name);
+    names.add(data.name.toLowerCase()); reserved.add(data.name.toLowerCase());
+    if (block.type !== 'rectangle' || data.inline) continue;
+    data.inline = true;
+
+    const body = bodies.get(block.id), caption = body?.text || legacyLabels.get(block) || '';
+    if (!data.input && body && numericValue(body.text.trim()) !== null) data.input = body.text.trim();
+    if (!data.input && (body || !caption) || body && body.text === data.input) continue;
+
+    const box = unrotatedBounds(block), center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const style = { seed: block.seed, fontSize: body?.fontSize ?? 22, fontFamily: body?.fontFamily ?? 2, strokeColor: body?.strokeColor ?? block.strokeColor, opacity: body?.opacity ?? block.opacity };
+    function childId(suffix: string) {
+      let id = block.id + suffix;
+      while (ids.has(id)) id += '-';
+      ids.add(id); return id;
+    }
+    if (caption && data.input) {
+      const annotation = body ?? { ...createElement('text', box.x, box.y, { ...style, fontSize: 16 }), id: childId('-label'), text: caption, width: Math.max(8, box.width - 32), height: 20 };
+      const offset = rotatePoint({ x: box.x + box.width + 16 + annotation.width / 2, y: box.y + annotation.height / 2 }, center, block.angle);
+      Object.assign(annotation, { x: offset.x - annotation.width / 2, y: offset.y - annotation.height / 2, angle: block.angle,
+        containerId: null, frameId: block.frameId, groupIds: [...block.groupIds] });
+      if (!body) elements.push(annotation);
+    }
+    const label = createElement('text', box.x + 16, box.y + 16, { ...style, textAlign: 'center' });
+    const id = childId('-value');
+    const bindings = Array.isArray(block.boundElements) ? block.boundElements.filter(ref => ref?.type !== 'text') : [];
+    block.boundElements = [...bindings, { id, type: 'text' }];
+    elements.push({ ...label, id, text: data.input || caption, width: Math.max(8, box.width - 32), height: style.fontSize * 1.25,
+      angle: block.angle, containerId: block.id, verticalAlign: 'middle', frameId: block.frameId, groupIds: [...block.groupIds] });
+  }
   for (const note of elements.filter(element => element.type === 'stickynote')) {
     const label = elements.find(element => element.type === 'text' && element.containerId === note.id);
     if (label) {

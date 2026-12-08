@@ -1,4 +1,3 @@
-import { importScene } from '../scene';
 import { snapshot } from './store';
 import type { Controller } from './controller';
 import { tools } from './tools';
@@ -6,12 +5,14 @@ import { IMAGE_TYPES } from '../images';
 import { expandGroups } from './groups';
 import { finishFlowchart, isFlowchartDirection, previewFlowchart } from './flowchart';
 import { selectedText } from './text-session';
+import { GRID_SIZE } from '../grid';
 export function mountKeyboard(a: Controller) {
   const typing = (target = document.activeElement) => target instanceof HTMLElement && (target === a.get('text-editor') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
   for (const type of ['copy', 'cut'] as const) a.listen(document, type, event => {
     if (typing() || a.state.dialog || !a.state.selected.size) return;
     if (type === 'cut' && a.objects.selected().some(element => a.isLocked(element))) return;
-    a.state.clipboard = snapshot(a.objects.selected()); event.clipboardData!.setData('text/plain', JSON.stringify({ type: 'sketchify-clipboard', elements: a.state.clipboard })); event.preventDefault();
+    if (!event.clipboardData) return;
+    event.clipboardData.setData('text/plain', JSON.stringify(a.objects.clipboardPayload())); event.preventDefault();
     if (type === 'cut') a.removeSelected();
   });
   a.listen(document, 'paste', event => {
@@ -21,10 +22,7 @@ export function mountKeyboard(a: Controller) {
     if (!images.length) images.push(...[...(data.files || [])].filter(file => IMAGE_TYPES.includes(file.type)));
     if (images.length) { event.preventDefault(); void a.images.paste(images); return; }
     const text = data.getData('text/plain'); if (!text) return;
-    try {
-      const data = JSON.parse(text);
-      if (Array.isArray(data.elements)) { const imported = importScene(data); a.insert(imported.elements); if (imported.skipped) a.toast(`Pasted supported shapes; ${imported.skipped} unsupported elements were skipped.`); event.preventDefault(); return; }
-    } catch { /* Ordinary clipboard text becomes an editable canvas label. */ }
+    if (a.objects.pasteDrawing(text)) { event.preventDefault(); return; }
     const p = a.world(a.width / 2, a.height / 2), element = { ...a.createDrawingElement('text', p), text: text.slice(0, 10000) };
     a.measure(element); a.state.elements.push(element); a.state.selected = new Set([element.id]); a.commit(); event.preventDefault();
   });
@@ -48,6 +46,7 @@ export function mountKeyboard(a: Controller) {
     if (s.contextMenu && !command) return;
     if (!command && event.altKey && shortcut === 'z') { event.preventDefault(); a.togglePreference('zenMode'); return; }
     if (key === 'escape') {
+      if (s.gesture?.kind === 'move' && s.gesture.duplicate) { event.preventDefault(); a.finishGesture(true); return; }
       if (s.preferences.zenMode) { event.preventDefault(); a.togglePreference('zenMode'); return; }
       if (s.menu) { s.menu = false; a.get('menu-button').focus(); return; }
       a.finishGesture(true); s.tool = 'selection'; if (!a.objects.exitGroup()) s.selected.clear(); return;
@@ -80,7 +79,7 @@ export function mountKeyboard(a: Controller) {
     if (key === 'enter' && document.activeElement === a.canvas) { a.keyboardInsert(); event.preventDefault(); return; }
     if (['backspace', 'delete'].includes(key)) { event.preventDefault(); a.removeSelected(); return; }
     if (key.startsWith('arrow') && s.selected.size) {
-      event.preventDefault(); const step = event.shiftKey ? 10 : 1;
+      event.preventDefault(); const step = s.grid ? (event.shiftKey ? 1 : GRID_SIZE) : (event.shiftKey ? 10 : 1);
       const originals = snapshot(a.objects.editable());
       for (const e of a.objects.editable()) { e.x += key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0; e.y += key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0; }
       a.rebindConnectors(originals);

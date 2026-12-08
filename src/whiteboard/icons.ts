@@ -1,4 +1,5 @@
 export const icons: Record<string, string> = {
+  funnel: '<path d="M3 5h18l-7 8v5l-4 2v-7Z"/>',
   stickynote: '<path d="M4 3h16v13l-5 5H4Z M15 21v-5h5"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',

@@ -29,7 +29,7 @@ export function fitBoundText(text: Element, container: Element, ctx: TextContext
 }
 
 export function fitBoundLabels(elements: Element[], ctx: TextContext) {
-  for (const text of elements) if (boundLabel(text)) {
+  for (const text of elements) if (boundLabel(text) && (text.text || !text.numberBlock)) {
     const container = elements.find(element => element.id === text.containerId);
     if (container && textContainer(container)) fitBoundText(text, container, ctx);
   }
