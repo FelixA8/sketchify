@@ -34,8 +34,8 @@ afterEach(() => {
   original.clear();
   assert.deepEqual(errors, [], 'browser event handlers must not throw');
 });
-export function createApp({ savedElements = [], zoom = 1, pan = { x: 0, y: 0 }, theme = 'light', width = 1440, height = 900, storageEntries = {}, savedLocal = {}, storageError = false, readError = false, strict = false, fonts, hydrate = false, beforeHydrate } = {}) {
-  const dom = new JSDOM('<!doctype html><html><body><div id="mount"></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/', runScripts: hydrate ? 'outside-only' : undefined });
+export function createApp({ savedElements = [], zoom = 1, pan = { x: 0, y: 0 }, theme = 'light', width = 1440, height = 900, storageEntries = {}, savedLocal = {}, storageError = false, readError = false, strict = false, fonts, hydrate = false, beforeHydrate, url = 'http://localhost/' } = {}) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="mount"></div></body></html>', { pretendToBeVisual: true, url, runScripts: hydrate ? 'outside-only' : undefined });
   const { window } = dom, { document } = window;
   if (fonts) Object.defineProperty(document, 'fonts', { value: fonts });
   const errors = []; window.addEventListener('error', event => errors.push(event.error));

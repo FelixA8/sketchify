@@ -66,9 +66,11 @@ export function createPersistence(store: Store, toast: (message: string, error?:
       const s = store.state;
       localStorage.setItem(SCENE_KEY, JSON.stringify(storedScene(s)));
       store.change(s => { s.saveState = 'Saved on this device'; });
+      return true;
     } catch {
       store.change(s => { s.saveState = 'Save a file to keep your work'; });
       toast('Browser storage is unavailable or full. Use Save to file to keep your drawing.', true);
+      return false;
     }
   }
   return {

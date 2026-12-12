@@ -3,6 +3,7 @@ import { useBoard } from './context';
 import { Icon } from './Icon';
 import { projectNameLabel, renamedProject } from './project-name';
 import { ExportDialog } from './ExportDialog';
+import { ShareDialog } from './ShareDialog';
 const shortcuts = [['Selection / Hand', 'v / h'], ['Rectangle / Diamond / Ellipse', 'r / d / o'], ['Arrow / Line / Draw / Text', 'a / l / p / t'], ['Sticky note / Frame', 'n / f'], ['Eraser', 'e'], ['Add shape with keyboard', 'Choose tool, focus canvas, Enter'], ['Bold / Italic / Underline text', '⌘b / ⌘i / ⌘u'], ['Add or edit text link', '⌘k with text selected or while editing'], ['Open text link', '⌘/Ctrl + click'], ['Finish / Cancel text editing', '⌘Enter / Escape'], ['Keep tool active', 'q'], ['Pan canvas', 'Space + drag'], ['Select multiple', 'Shift + click or drag'], ['Undo / Redo', '⌘z / ⌘⇧z'], ['Duplicate selection', '⌘d or Alt + drag'], ['Copy / Cut / Paste', '⌘c / ⌘x / ⌘v'], ['Save / Open', '⌘s / ⌘o'], ['Fit drawing / Reset zoom', 'Shift + 1 / Shift + 0'], ['Nudge selection', 'Arrow keys'], ['Delete selection', 'Delete / Backspace'], ['Square / Circle / Snap angle', 'Hold Shift while drawing']];
 export function Dialog() {
   const { state: s, run } = useBoard(), dialog = useRef<HTMLDialogElement>(null), name = useRef<HTMLInputElement>(null);
@@ -12,7 +13,7 @@ export function Dialog() {
     if (s.dialog === 'rename') name.current?.focus();
     if (s.dialog === 'object-link') dialog.current?.querySelector<HTMLInputElement>('#object-url')?.focus();
   }, [s.dialog]);
-  const title = s.dialog === 'help' ? 'Keyboard shortcuts' : s.dialog === 'rename' ? 'Rename drawing' : s.dialog === 'clear' ? 'Clear the canvas?' : s.dialog === 'export' ? 'Export image' : s.dialog === 'import' ? 'Some elements are unsupported' : s.dialog === 'delete-page' ? 'Delete page?' : 'Object link';
+  const title = s.dialog === 'help' ? 'Keyboard shortcuts' : s.dialog === 'rename' ? 'Rename drawing' : s.dialog === 'clear' ? 'Clear the canvas?' : s.dialog === 'export' ? 'Export image' : s.dialog === 'import' ? 'Some elements are unsupported' : s.dialog === 'delete-page' ? 'Delete page?' : s.dialog === 'share' ? 'Share read-only link' : 'Object link';
   const saveName = () => run(a => { a.state.name = renamedProject(name.current!.value, a.state.name); a.closeDialog(); a.persistence.schedule(); });
   return <dialog ref={dialog} id="dialog" className={s.dialog === 'export' ? 'export-dialog' : undefined} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); run(a => a.closeDialog()); }} onClose={() => { if (s.dialog) run(a => a.closeDialog()); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) run(a => a.closeDialog()); } }}>
     <div id="dialog-content">{s.dialog && <>
@@ -29,6 +30,7 @@ export function Dialog() {
       {s.dialog === 'delete-page' && <><p>Delete “{s.pages.find(page => page.id === s.deletingPage)?.name}” and everything on it? This cannot be undone.</p><div className="dialog-actions"><button className="action-button" onClick={() => run(a => a.closeDialog())}>Cancel</button><button id="confirm-delete-page" className="action-button danger" onClick={() => run(a => { const id = a.state.deletingPage; a.closeDialog(); if (id) a.workspace.deletePage(id); })}>Delete page</button></div></>}
       {s.dialog === 'import' && <><p>This file contains {s.importInfo.skipped} unsupported element{s.importInfo.skipped > 1 ? 's' : ''}, such as images with missing files. Opening it will import {s.importInfo.count} supported elements.</p><div className="dialog-actions"><button id="cancel-import" className="action-button" onClick={() => run(a => { a.files.pending = null; a.closeDialog(); })}>Cancel</button><button id="confirm-import" className="action-button primary" onClick={() => run(a => { const pending = a.files.pending!; a.closeDialog(); if (pending.project) a.workspace.replaceProject(pending.project); else a.files.replace(pending.result, pending.name); a.files.pending = null; })}>Import supported elements</button></div></>}
       {s.dialog === 'export' && <ExportDialog />}
+      {s.dialog === 'share' && <ShareDialog />}
     </>}</div>
   </dialog>;
 }

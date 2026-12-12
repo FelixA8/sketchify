@@ -1,32 +1,17 @@
-import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { pageMetadata } from '../site-metadata';
+import { useCases, getUseCasePath, getUseCaseTitle } from '../use-cases';
 import { CanvasPreview } from './CanvasPreview';
 import { FeatureSection, repositoryUrl } from './FeatureSection';
 import styles from './landing.module.css';
 
-const title = 'Online Whiteboard for Hand-Drawn Diagrams | Sketchify';
-const description = 'Draw hand-drawn flowcharts, wireframes, and notes in your browser without an account. Keep your work on your device and export as PNG or SVG.';
-
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: '/' },
-  openGraph: {
-    title,
-    description,
-    type: 'website',
-    url: '/',
-    siteName: 'Sketchify',
-    images: [{ url: '/examples/launch-plan-social.png', width: 1200, height: 630, alt: 'A sample flowchart drawn in Sketchify' }],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title,
-    description,
-    images: ['/examples/launch-plan-social.png'],
-  },
-};
+export const metadata = pageMetadata({
+  title: 'Online Whiteboard for Hand-Drawn Diagrams | Sketchify',
+  description: 'Draw hand-drawn flowcharts, wireframes, and notes in your browser without an account. Keep your work on your device and export as PNG or SVG.',
+  path: '/',
+  image: { url: '/examples/launch-plan-social.png', alt: 'A sample flowchart drawn in Sketchify' },
+});
 
 export default function HomePage() {
   return (
@@ -38,6 +23,7 @@ export default function HomePage() {
         </a>
         <nav className={styles.nav} aria-label="Main navigation">
           <a href="#drawing-tools">Drawing tools</a>
+          <Link href="/templates">Templates</Link>
           <a href="#contacts">Contacts</a>
         </nav>
         <Link href="/app" prefetch={false} className={styles.headerButton}>Open whiteboard</Link>
@@ -90,6 +76,15 @@ export default function HomePage() {
         </section>
 
         <FeatureSection />
+
+        <section className={`${styles.shell} ${styles.useCaseFooter} ${styles.homeUseCases}`} aria-labelledby="use-cases-title">
+          <h2 id="use-cases-title">More ways to use Sketchify</h2>
+          <nav aria-labelledby="use-cases-title">
+            {useCases.map(entry => (
+              <Link key={entry.slug} href={getUseCasePath(entry.slug)}>{getUseCaseTitle(entry)}</Link>
+            ))}
+          </nav>
+        </section>
       </main>
 
       <footer id="contacts" className={`${styles.shell} ${styles.footer}`}>
@@ -103,6 +98,7 @@ export default function HomePage() {
             <ul>
               <li><Link href="/app" prefetch={false}>Open whiteboard</Link></li>
               <li><a href="#drawing-tools">Drawing tools</a></li>
+              <li><Link href="/templates">Templates</Link></li>
             </ul>
           </div>
           <div>

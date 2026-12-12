@@ -1,11 +1,17 @@
 import { GRID_SIZE } from './grid';
-import { rotatePoint, unrotatedBounds } from './scene';
+import { createElement, rotatePoint, unrotatedBounds } from './scene';
 import { layout } from './text';
-import type { Element, TextContext } from './types';
+import type { Element, Style, TextContext } from './types';
 import { fitStickyNote } from './notes';
 
 export const textContainer = (element: Element) => ['rectangle', 'ellipse', 'diamond', 'stickynote'].includes(element.type);
 export const boundLabel = (element: Element) => element.type === 'text' && !!element.containerId;
+
+export function createBoundText(container: Element, value: string, style: Partial<Style>): Element {
+  const text = createElement('text', container.x + 16, container.y + 16, { textAlign: 'center', ...style });
+  container.boundElements = [{ id: text.id, type: 'text' }];
+  return { ...text, text: value, width: container.width - 32, height: text.fontSize * 1.25, containerId: container.id, verticalAlign: 'middle' };
+}
 
 // 'grown' rounds only a side the label forces to grow; 'all' also rounds sides that already fit.
 export type GridFit = 'grown' | 'all';
