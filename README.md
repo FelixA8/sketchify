@@ -1,6 +1,6 @@
 # Sketchify
 
-A private, local-first drawing app built with Next.js, React, and TypeScript. Shapes use Excalidraw's source-pinned renderer, bundled with the original drawing dependencies. Drawing data stays in browser storage and exported files.
+A private, local-first drawing app built with Next.js, React, and TypeScript. Shapes use Excalidraw's source-pinned renderer, bundled with the original drawing dependencies. Drawing data stays in browser storage and exported files, unless you create a share link, which uploads an encrypted snapshot.
 
 ## Run locally
 
@@ -18,11 +18,19 @@ npm run build
 npm start
 ```
 
-The build creates static files in `out/`. `start` runs the small Node static server on port 3000; set `PORT` to change it. On a static host, serve `out/index.html` at `/` and `out/app.html` at `/app`. No Next.js application server or backend is required. The landing page's canonical URL and sitemap use the Vercel production hostname, with `https://trysketchify.vercel.app` as the default. Set `SKETCHIFY_SITE_URL` at build time to use a different public origin.
+The build creates static files in `out/`. `start` runs the small Node static server on port 3000; set `PORT` to change it. On a static host, serve `out/index.html` at `/` and `out/app.html` at `/app`. No Next.js application server is required, and everything except share links works without a backend. The landing page's canonical URL and sitemap use the Vercel production hostname, with `https://trysketchify.vercel.app` as the default. Set `SKETCHIFY_SITE_URL` at build time to use a different public origin.
 
 Directly double-clicking `index.html` is no longer supported. Building requires installed dependencies; the built files need HTTP serving. The app has no service worker, so offline reload depends on the host and browser cache. Once loaded, drawing, storage, and exports do not need a network connection.
 
 Keep the **same origin** (scheme, hostname, and port), browser, and browser profile to retain access to existing saved work. In particular, `localhost` and `127.0.0.1` have separate storage. Drawings previously saved under `file://` must be exported from the old app and imported into the new one. Keep file backups before changing how you launch Sketchify.
+
+## Read-only share links
+
+**Main menu > Share read-only link** encrypts a snapshot of all pages in the browser (deflate, then AES-128-GCM with a new key and random IV), uploads only the ciphertext, and returns `/view#json=<id>,<key>`. Browsers do not send the part after `#` to servers, so the server cannot decrypt a drawing, and guessing an ID yields nothing readable. Hidden layers, formula sources, object links, and lock state are left out. Anyone who has the full link can view and copy the drawing. Links do not expire and cannot be revoked from the app; delete the stored object to remove one. Uploads are limited to 4 MB after compression.
+
+- `npm start` stores ciphertext in `.shares/`, or in the directory set by `SHARE_DIR`. `npm run dev` does not serve the share API.
+- On Vercel, `api/share.mjs` needs a **private** Blob store connected to the project (Storage > Create > Blob), followed by a redeploy.
+- The upload endpoint accepts anonymous uploads. Add a rate limit, such as a Vercel Firewall rule for `/api/share`, on public deployments.
 
 ## Features
 

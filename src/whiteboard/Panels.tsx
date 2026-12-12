@@ -15,7 +15,7 @@ export function Menu() {
     else if (s.menuPage === 'preferences' && !event.metaKey && !event.ctrlKey && !event.altKey) event.stopPropagation();
   }}>
     {s.menuPage === 'preferences' ? <Preferences /> : <>
-    <MenuItem action="open" label="Open a drawing" glyph="open" shortcut="⌘o" /><MenuItem action="save" label="Save to file" glyph="save" shortcut="⌘s" /><MenuItem action="export" label="Export image" glyph="export" />
+    <MenuItem action="open" label="Open a drawing" glyph="open" shortcut="⌘o" /><MenuItem action="save" label="Save to file" glyph="save" shortcut="⌘s" /><MenuItem action="export" label="Export image" glyph="export" /><MenuItem action="share" label="Share read-only link" glyph="arrow" />
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- navigate the top-level page from the embedded editor */}
     <a className="menu-item" href="/templates" target="_top"><Icon name="duplicate" />Templates</a>
     <hr className="menu-separator" /><MenuItem action="rename" label="Rename drawing" glyph="text" /><MenuItem action="preferences" label="Preferences" glyph="settings" /><MenuItem action="clear" label="Clear canvas" glyph="trash" />

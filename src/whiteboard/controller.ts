@@ -400,6 +400,7 @@ export class Controller {
     switch (action) {
       case 'open': this.get<HTMLInputElement>('open-file').click(); break;
       case 'save': this.files.save(); break;
+      case 'share': this.workspace.finish(); this.openDialog('share'); break;
       case 'export': if (!this.state.elements.length) this.toast('Draw something before exporting an image.'); else this.openDialog('export'); break;
       case 'rename': case 'help': this.openDialog(action); break;
       case 'preferences': this.state.menuPage = 'preferences'; this.state.menu = true; return;
