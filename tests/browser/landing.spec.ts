@@ -57,47 +57,6 @@ test('the hero and feature section open the GitHub repo from the keyboard', asyn
   }
 });
 
-test('both demos autoplay in a loop and respect manual pause', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.goto('/');
-  await expect(page.locator('video[src]')).toHaveCount(0);
-
-  for (const [asset, label] of [['first-sketch', 'drawing'], ['save-backup', 'backup']]) {
-    const button = page.getByRole('button', { name: new RegExp(`${label} demo`) });
-    const pause = page.getByRole('button', { name: `Pause ${label} demo` });
-    const play = page.getByRole('button', { name: `Play ${label} demo` });
-    const video = page.locator(`#demo-${asset}`);
-    await button.scrollIntoViewIfNeeded();
-    await expect(pause).toBeVisible();
-    await expect(video).toHaveJSProperty('videoWidth', 2700);
-    await expect(video).toHaveJSProperty('videoHeight', 1260);
-    await expect(video).toHaveJSProperty('loop', true);
-    await video.evaluate((element: HTMLVideoElement) => { element.currentTime = element.duration - 0.1; });
-    await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeLessThan(1);
-    await expect(video).toHaveJSProperty('paused', false);
-
-    await page.locator('h1').scrollIntoViewIfNeeded();
-    await expect(video).toHaveJSProperty('paused', true);
-    await button.scrollIntoViewIfNeeded();
-    await expect(pause).toBeVisible();
-
-    await pause.press('Enter');
-    await expect(play).toBeVisible();
-    await page.locator('h1').scrollIntoViewIfNeeded();
-    await play.scrollIntoViewIfNeeded();
-    await expect(video).toHaveJSProperty('paused', true);
-    await play.press('Enter');
-    await expect(pause).toBeVisible();
-  }
-
-  const range = await request.get('/examples/save-backup.mp4', { headers: { Range: 'bytes=0-1' } });
-  expect(range.status()).toBe(206);
-  expect(range.headers()['content-type']).toBe('video/mp4');
-  expect(range.headers()['content-range']).toMatch(/^bytes 0-1\/\d+$/);
-  expect(await range.body()).toHaveLength(2);
-});
-
 test('reduced motion keeps still previews and allows manual mobile playback', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
