@@ -13,7 +13,7 @@ for (const width of [320, 1440]) for (const size of ['small', 'large']) test(`re
   const hydrationGate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/_next/**/*.js*', async route => { await hydrationGate; await route.continue(); });
   try {
-    await page.goto('/', { waitUntil: 'commit' });
+    await page.goto('/app', { waitUntil: 'commit' });
     await expect(page.locator('#toolbar')).toBeVisible();
     await expect(page.locator('#welcome')).toBeHidden();
     await expect(page.locator('.onboarding-hints')).toBeHidden();
@@ -40,7 +40,7 @@ test('saved zen mode does not flash the normal toolbar during refresh', async ({
   const hydrationGate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/_next/**/*.js*', async route => { await hydrationGate; await route.continue(); });
   try {
-    await page.goto('/', { waitUntil: 'commit' });
+    await page.goto('/app', { waitUntil: 'commit' });
     await expect(page.locator('#canvas')).toBeVisible();
     await expect(page.locator('#toolbar')).toBeHidden();
     await expect(page.locator('#welcome')).toBeVisible();
@@ -55,7 +55,7 @@ test('saved zen mode does not flash the normal toolbar during refresh', async ({
 test('initial document already contains canvas and controls without JavaScript', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  await page.goto(baseURL!);
+  await page.goto(new URL('/app', baseURL).href);
   await expect(page.locator('#canvas')).toBeVisible();
   await expect(page.locator('#toolbar')).toBeVisible();
   await expect(page.locator('#menu-button')).toBeVisible();
@@ -76,7 +76,7 @@ test('startup stays interactive and updates welcome text when a delayed handwrit
     return range.getBoundingClientRect().width;
   }));
   try {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/app', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#toolbar')).toBeVisible();
     await expect(page.getByText('Loading Sketchify…', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
@@ -99,7 +99,7 @@ test('startup stays interactive and updates welcome text when a delayed handwrit
 test('failed handwriting font leaves the canvas interactive', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/fonts/patrick-hand/PatrickHand-Regular.ttf', route => route.abort());
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await page.mouse.click(450, 300); await page.keyboard.type('Local text');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -120,7 +120,7 @@ for (const [theme, background, expected] of [
   const hydrationGate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/_next/**/*.js*', async route => { await hydrationGate; await route.continue(); });
   try {
-    await page.goto('/', { waitUntil: 'commit' });
+    await page.goto('/app', { waitUntil: 'commit' });
     await expect(page.locator('#canvas')).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('background-color', expected);
     await expect(page.locator('#app')).toHaveCSS('background-color', expected);

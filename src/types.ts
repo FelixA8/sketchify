@@ -1,3 +1,6 @@
+import type { NumberBlockData } from './formulas';
+import type { FormulaTextData } from './formula-text';
+
 export type Tool = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line' | 'freedraw' | 'text' | 'stickynote' | 'frame' | 'eraser';
 export interface Point { x: number; y: number }
 export interface Box extends Point { width: number; height: number }
@@ -17,6 +20,8 @@ export interface Style {
 export interface Element extends Box, Style, TextModel {
   created?: number | null;
   baseHeight?: number;
+  numberBlock?: NumberBlockData;
+  formulaText?: FormulaTextData;
   baseFontSize?: number | null;
   textWidth?: number;
   verticalAlign?: 'top' | 'middle' | 'bottom';

@@ -17,7 +17,7 @@ async function seed(page: Page, local = {}) {
     }));
     sessionStorage.setItem('sidebar-resize-seeded', 'true');
   }, local);
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.locator('#workspace')).toBeVisible();
 }
 const edge = (page: Page) => page.getByRole('separator', { name: 'Resize pages and layers' });

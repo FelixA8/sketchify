@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('welcome actions open files and help, and drawing clears the guidance', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/app');
   const welcome = page.getByRole('region', { name: 'Empty canvas', exact: true });
   const navigationTip = page.getByRole('complementary', { name: 'Canvas navigation tip' });
   const chooser = page.waitForEvent('filechooser');
@@ -23,7 +23,7 @@ test('welcome actions open files and help, and drawing clears the guidance', asy
 });
 
 test('hovering, clicking, panning, and choosing tools keep empty onboarding visible', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/app');
   const welcome = page.locator('#welcome');
   await page.mouse.move(300, 350); await expect(welcome).toBeVisible();
   await page.mouse.click(300, 350); await expect(welcome).toBeVisible();
@@ -47,7 +47,7 @@ for (const [width, height] of [[320, 568], [375, 812], [768, 900], [1024, 720], 
       await page.addInitScript(({ theme, width }) => localStorage.setItem('sketchify.scene.v1', JSON.stringify({
         elements: [], local: { theme, iconTextSize: width < 400 ? 'large' : 'medium' },
       })), { theme, width });
-      await page.goto('/');
+      await page.goto('/app');
       const welcome = page.locator('#welcome');
       await expect(welcome).toBeVisible();
       const box = (await welcome.boundingBox())!;
@@ -81,7 +81,7 @@ for (const width of [375, 768, 1152, 1440, 2048]) {
       await page.addInitScript(theme => localStorage.setItem('sketchify.scene.v1', JSON.stringify({
         elements: [], local: { theme, sidebar: true, iconTextSize: 'large' },
       })), theme);
-      await page.goto('/');
+      await page.goto('/app');
       const welcome = page.locator('#welcome');
       const workspace = page.getByRole('complementary', { name: 'Pages and layers', exact: true });
       await expect(workspace).toBeVisible();
@@ -123,7 +123,7 @@ for (const theme of ['light', 'dark']) test(`left onboarding follows live sideba
     sessionStorage.setItem('onboarding-resize-seeded', 'true');
     localStorage.setItem('sketchify.scene.v1', JSON.stringify({ elements: [], local: { theme, sidebar: true } }));
   }, theme);
-  await page.goto('/');
+  await page.goto('/app');
   const panel = page.locator('#workspace');
   const edge = page.getByRole('separator', { name: 'Resize pages and layers' });
   const menu = page.locator('.onboarding-menu'), navigation = page.locator('.onboarding-navigation');
@@ -176,7 +176,7 @@ test('zen mode centers onboarding when the saved Pages/Layers panel is hidden', 
   await page.addInitScript(() => localStorage.setItem('sketchify.scene.v1', JSON.stringify({
     elements: [], local: { sidebar: true, sidebarWidth: 700, preferences: { zenMode: true } },
   })));
-  await page.goto('/');
+  await page.goto('/app');
   const welcome = page.locator('#welcome');
   await expect(welcome).toBeVisible();
   await expect(page.locator('#workspace')).toBeHidden();

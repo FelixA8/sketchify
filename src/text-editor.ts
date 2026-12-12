@@ -49,6 +49,7 @@ class TextEditor {
   entries: { model: string; selection: Range }[] = [];
   index = -1;
   private abort = new AbortController();
+  changeRange?: Range;
   dispose() { this.abort.abort(); }
 
   constructor(root: HTMLElement, onChange: () => void, onSelection: () => void, onLink: () => void) {
@@ -72,10 +73,13 @@ class TextEditor {
     root.addEventListener('input', event => {
       this.model = readDOM(root);
       if (!(event as InputEvent).isComposing && !this.composition) { this.captureSelection(); this.record(); }
-      this.onChange();
+      this.onChange(); this.changeRange = undefined;
     }, { signal: this.abort.signal });
     root.addEventListener('beforeinput', event => {
-      if (event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      const { start, end } = this.captureSelection();
+      this.changeRange = start === end && event.inputType === 'deleteContentBackward' ? { start: Math.max(0, start - 1), end }
+        : start === end && event.inputType === 'deleteContentForward' ? { start, end: Math.min(this.model.text.length, end + 1) } : { start, end };
       if (['insertParagraph', 'insertLineBreak'].includes(event.inputType)) { event.preventDefault(); this.insert('\n'); }
       else if (event.inputType === 'insertText' && this.pending) { event.preventDefault(); this.insert(event.data || '', this.pending); }
       else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); this.undo(event.inputType === 'historyRedo'); }
@@ -117,7 +121,7 @@ class TextEditor {
   load(element: TextModel) {
     this.model = { text: element.text, textSpans: normalizeTextSpans(element.text, element.textSpans) };
     this.pending = null; this.savedSelection = { start: element.text.length, end: element.text.length };
-    this.entries = []; this.index = -1; this.record(); this.render();
+    this.changeRange = undefined; this.entries = []; this.index = -1; this.record(); this.render();
   }
   captureSelection() {
     const selection = document.getSelection();
@@ -167,13 +171,15 @@ class TextEditor {
     }
     this.root.focus({ preventScroll: true }); this.select(start, end); this.onSelection();
   }
-  insert(value: string, marks?: Marks, rich?: TextModel) {
+  insert(value: string, marks?: Marks, rich?: TextModel, caret?: number) {
     const { start, end } = this.captureSelection();
+    this.changeRange = { start, end };
     const inserted = rich?.text ?? value;
     this.model = replaceRange(this.model, start, end, inserted, rich ? {} : marks ?? this.pending ?? undefined);
     if (rich) this.model.textSpans = normalizeTextSpans(this.model.text, [...this.model.textSpans, ...(rich.textSpans || []).map(span => ({ ...span, start: span.start + start, end: span.end + start }))]);
-    this.savedSelection = { start: start + inserted.length, end: start + inserted.length };
-    this.render(); this.record(); this.onChange(); this.onSelection();
+    const position = start + (caret ?? inserted.length);
+    this.savedSelection = { start: position, end: position };
+    this.render(); this.record(); this.onChange(); this.changeRange = undefined; this.onSelection();
   }
   record() {
     const snapshot = JSON.stringify(this.model);
@@ -186,7 +192,7 @@ class TextEditor {
   undo(redo = false) {
     this.index = Math.max(0, Math.min(this.entries.length - 1, this.index + (redo ? 1 : -1)));
     const entry = this.entries[this.index];
-    this.model = JSON.parse(entry.model); this.savedSelection = { ...entry.selection }; this.pending = null;
+    this.changeRange = undefined; this.model = JSON.parse(entry.model); this.savedSelection = { ...entry.selection }; this.pending = null;
     this.render(); this.onChange(); this.onSelection();
   }
 }

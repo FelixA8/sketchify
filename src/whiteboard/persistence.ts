@@ -22,11 +22,11 @@ export function loadStorage(store: Store, storage: Storage) {
       const saved = storage.getItem(SCENE_KEY);
       if (saved) {
         const data = JSON.parse(saved);
-        s.elements = importScene(data).elements;
+        s.elements = importScene(data, true).elements;
         if (data.project) {
           const { project, skipped } = readProject(data.project);
           if (skipped) throw new Error('Unsupported saved elements.');
-          s.pages = project.pages; s.activePageId = '';
+          s.projectId = project.projectId; s.pages = project.pages; s.activePageId = '';
           activatePage(s, project.activePageId); s.name = project.name;
         }
         if (data.local) {

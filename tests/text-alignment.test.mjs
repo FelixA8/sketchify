@@ -139,3 +139,35 @@ test('multi-selected rectangle labels show mixed alignment and update together w
   const control = locked.property('textAlign', 'right'); assert.ok(control?.disabled);
   const before = locked.scene(); locked.click(control); assert.deepEqual(locked.scene(), before);
 });
+
+test('grid fit rounds shapes to whole cells only when asked, keeping the top-left corner', () => {
+  const ctx = createApp().canvas.getContext('2d');
+  const label = parent => ({ ...createElement('text', 0, 0), text: 'Hi', containerId: parent.id });
+  const size = (gridFit, width, height) => {
+    const parent = { ...createElement('rectangle', 40, 60), width, height };
+    fitBoundText(label(parent), parent, ctx, gridFit);
+    assert.deepEqual([parent.x, parent.y], [40, 60]);
+    return [parent.width, parent.height];
+  };
+  assert.deepEqual(size(undefined, 197, 113), [197, 113]);
+  assert.deepEqual(size('grown', 197, 113), [197, 113]);
+  assert.deepEqual(size('all', 197, 113), [200, 120]);
+  assert.deepEqual(size('all', 200, 120), [200, 120]);
+  assert.equal(size('grown', 197, 10)[0], 197);
+  assert.equal(size('grown', 197, 10)[1] % 20, 0);
+});
+
+test('with grid on, editing a label rounds an off-grid shape and leaving it unchanged does not', () => {
+  const app = createApp(); app.tool('rectangle');
+  app.dispatch(app.canvas, 'pointerdown', { clientX: 303, clientY: 207, pointerId: 1 });
+  app.dispatch(app.canvas, 'pointermove', { clientX: 500, clientY: 320, pointerId: 1 });
+  app.dispatch(app.canvas, 'pointerup', { pointerId: 1 });
+  const shape = () => app.scene().find(element => element.type === 'rectangle');
+  app.key('Enter'); app.input('Label'); app.key('Enter', { ctrlKey: true });
+  assert.deepEqual([shape().width, shape().height], [197, 113]);
+  app.key("'", { ctrlKey: true });
+  app.key('Enter'); app.key('Enter', { ctrlKey: true });
+  assert.deepEqual([shape().width, shape().height], [197, 113]);
+  app.key('Enter'); app.input('Longer label'); app.key('Enter', { ctrlKey: true });
+  assert.deepEqual([shape().width, shape().height], [200, 120]);
+});

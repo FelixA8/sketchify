@@ -6,7 +6,7 @@ const base64 = fixture.toBuffer('image/png').toString('base64');
 
 test('clipboard images render, resize proportionally, reload and survive undo/redo', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('sketchify.scene.v1'))).not.toBeNull();
   await page.evaluate(base64 => {
     const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));

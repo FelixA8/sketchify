@@ -13,7 +13,7 @@ for (const mobile of [false, true]) {
       await page.setViewportSize({ width: 390, height: 844 });
       await seedStorage(page, { elements: [], local: { theme: 'dark' } });
     }
-    await page.goto('/');
+    await page.goto('/app');
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     await page.mouse.click(mobile ? 70 : 460, mobile ? 330 : 250);
     const editor = page.getByRole('textbox', { name: 'Edit canvas text' });
@@ -44,7 +44,7 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const x = mobile ? 40 : 460, y = mobile ? 220 : 240, width = 300, height = 240;
     await seedStorage(page, { elements: [{ id: 'rectangle', type: 'rectangle', x, y, width, height }], local: { theme: mobile ? 'dark' : 'light' } });
-    await page.goto('/');
+    await page.goto('/app');
     await page.mouse.dblclick(x + width / 2, y);
     const editor = page.getByRole('textbox', { name: 'Edit canvas text' });
     await expect(editor).toBeFocused(); await page.keyboard.type('Longer line\nShort');

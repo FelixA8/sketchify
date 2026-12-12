@@ -5,7 +5,7 @@ const project = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getI
 async function saved(page: Page) { await expect(page.locator('#save-state')).toHaveText('Saved on this device'); return project(page); }
 async function seed(page: Page, elements: unknown[], theme = 'light', sidebarWidth?: number) {
   await page.addInitScript(({ elements, theme, sidebarWidth }) => localStorage.setItem('sketchify.scene.v1', JSON.stringify({ elements, local: { sidebar: true, theme, sidebarWidth } })), { elements, theme, sidebarWidth });
-  await page.goto('/'); await expect(page.locator('#workspace')).toBeVisible();
+  await page.goto('/app'); await expect(page.locator('#workspace')).toBeVisible();
 }
 test('pages keep independent canvases and undo histories, and native saves include every page', async ({ page }) => {
   await seed(page, [rectangle('original', 500)]);

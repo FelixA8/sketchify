@@ -11,14 +11,14 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The development command starts Next.js. To build and preview production:
+Open http://localhost:3000 for the landing page or http://localhost:3000/app for the editor. The development command starts Next.js. To build and preview production:
 
 ```sh
 npm run build
 npm start
 ```
 
-The build creates static files in `out/`. `start` runs the small Node static server on port 3000; set `PORT` to change it. Any HTTP static host can serve `out/`; no Next.js application server or backend is required. `next start` is not used with this static export.
+The build creates static files in `out/`. `start` runs the small Node static server on port 3000; set `PORT` to change it. On a static host, serve `out/index.html` at `/` and `out/app.html` at `/app`. No Next.js application server or backend is required. The landing page's canonical URL and sitemap use the Vercel production hostname, with `https://trysketchify.vercel.app` as the default. Set `SKETCHIFY_SITE_URL` at build time to use a different public origin.
 
 Directly double-clicking `index.html` is no longer supported. Building requires installed dependencies; the built files need HTTP serving. The app has no service worker, so offline reload depends on the host and browser cache. Once loaded, drawing, storage, and exports do not need a network connection.
 
@@ -66,7 +66,7 @@ Ctrl/Cmd-click linked canvas text to open its destination. The link form can app
 
 ## Architecture
 
-The single App Router page pre-renders the canvas and application controls into the initial HTML. There is no separate startup loading screen. The document-head bootstrap applies saved colors, control sizing, zen mode, and toolbar hints before first paint and suppresses empty onboarding when restoring a drawing. Hydration restores local storage and paints the canvas synchronously before handing appearance back to React. The handwriting font loads in the background and refreshes drawing text geometry when ready; welcome text uses an optional font face to avoid a late font swap. React renders all application chrome using the existing global stylesheet. Canvas 2D drawing and the stable contenteditable editor remain imperative.
+The App Router pre-renders the public landing page at `/` and the canvas and application controls at `/app`. The landing page loads the editor inside its preview only when requested. The editor's document-head bootstrap applies saved colors, control sizing, zen mode, and toolbar hints before first paint and suppresses empty onboarding when restoring a drawing. Hydration restores local storage and paints the canvas synchronously before handing appearance back to React. The handwriting font loads in the background and refreshes drawing text geometry when ready; welcome text uses an optional font face to avoid a late font swap. React renders application chrome using the editor stylesheet. Canvas 2D drawing and the stable contenteditable editor remain imperative.
 
 - `src/scene.ts` and `src/text.ts`: DOM-free geometry, history, serialization, rich-text operations, and layout.
 - `src/strokes.ts`: DOM-free adapter over the checked-in ESM renderer.

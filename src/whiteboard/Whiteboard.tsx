@@ -15,6 +15,7 @@ import { FrameNames } from './FrameNames';
 import { applyAppearance } from '../appearance';
 import { projectNameLabel } from './project-name';
 import { Workspace } from './Workspace';
+import { FormulaSuggestions } from './NumberEditor';
 function Surface() {
   const { state: s } = useBoard();
   const cursor = s.gesture?.kind === 'pan' || s.gesture?.kind === 'rotate' ? 'grabbing' : s.space || s.tool === 'hand' ? 'grab' : s.tool === 'selection' ? s.cursor || 'default' : s.tool === 'text' ? 'text' : s.tool === 'eraser' ? 'cell' : 'crosshair';
@@ -28,7 +29,7 @@ function Surface() {
   return <>
     <canvas id="canvas" tabIndex={0} style={{ cursor }} aria-label="Drawing canvas. Choose a drawing tool, then drag. Press question mark for keyboard shortcuts." />
     <div id="connector-center-hint" aria-hidden="true" hidden={!s.connectorHint || !s.preferences.arrowBinding} style={s.connectorHint ? { left: s.connectorHint.x * s.zoom + s.pan.x, top: s.connectorHint.y * s.zoom + s.pan.y } : undefined} />
-    <FrameNames /><Chrome /><Properties /><Menu /><CanvasOverview /><Workspace /><TextFormatting /><ContextMenu /><Dialog />
+    <FrameNames /><Chrome /><Properties /><Menu /><CanvasOverview /><Workspace /><TextFormatting /><ContextMenu /><FormulaSuggestions /><Dialog />
     <div id="toast" className={`toast${s.toast?.error ? ' error' : ''}`} role="status" aria-live="polite" hidden={!s.toast}>{s.toast?.message}</div>
     <input id="open-file" type="file" accept=".sketchify,.excalidraw,.json,application/json" hidden />
   </>;
