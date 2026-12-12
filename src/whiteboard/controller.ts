@@ -97,7 +97,7 @@ export class Controller {
     this.store.change(s => { s.toast = { message, error }; }); clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.store.change(s => { s.toast = null; }), error ? 7000 : 3500);
   }
-  syncGeometry() { fitBoundLabels(this.state.elements, this.ctx); syncConnectors(this.state.elements); }
+  syncGeometry() { fitBoundLabels(this.state.elements, this.ctx, this.state.grid ? 'grown' : undefined); syncConnectors(this.state.elements); }
   refreshSceneGeometry() { this.numbers.refresh(); this.syncGeometry(); }
   private remeasureScene() {
     for (const element of this.state.elements) if (element.type === 'text') this.measure(element);

@@ -59,6 +59,12 @@ export class TextSession {
     if (innerWidth > 760) s.panel = true;
     this.resize(); a.get('text-editor').focus({ preventScroll: true });
   }
+  // Editing a label settles its shape on the grid; opening and closing it unchanged does not.
+  private gridFit(element: Element) {
+    const s = this.app.state;
+    if (!s.grid) return undefined;
+    return element.text !== (s.elements.find(item => item.id === element.id)?.text ?? '') ? 'all' : 'grown';
+  }
   resize() {
     const a = this.app, s = a.state, editing = s.editing; if (!editing) return;
     const editor = a.get('text-editor'), { element, formula } = editing;
@@ -73,9 +79,9 @@ export class TextSession {
       if (singleLine) {
         // Position a single editable line without resizing the shape for the source expression.
         const line = { ...display, text: '=', textSpans: [] };
-        fitBoundText(line, container, a.ctx);
+        fitBoundText(line, container, a.ctx, this.gridFit(element));
         Object.assign(display, { x: line.x, y: line.y, width: line.width, height: line.height, angle: line.angle, textWidth: line.textWidth });
-      } else fitBoundText(display, container, a.ctx);
+      } else fitBoundText(display, container, a.ctx, this.gridFit(element));
       if (!hasFormula && parent.type === 'rectangle') Object.assign(container, { textAlign: element.textAlign, verticalAlign: element.verticalAlign });
     } else if (display.angle) a.measure(display);
     const editorX = display.x * s.zoom + s.pan.x;
@@ -305,7 +311,7 @@ export class TextSession {
       a.numbers.applyInput(element, container, standalone ? references : undefined, editing.pickedNames, data.format);
       if (element.text.trim() || container && element.numberBlock) {
         if (container) {
-          if (!standalone && !template && element.text.trim()) fitBoundText(element, container, a.ctx);
+          if (!standalone && !template && element.text.trim()) fitBoundText(element, container, a.ctx, this.gridFit(element));
           const parent = s.elements.find(parent => parent.id === container.id)!;
           Object.assign(parent, container);
           parent.boundElements = [...(Array.isArray(parent.boundElements) ? parent.boundElements.filter(bound => bound.id !== id) : []), { id, type: 'text' }];
