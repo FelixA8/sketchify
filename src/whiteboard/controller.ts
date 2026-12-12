@@ -19,6 +19,7 @@ import { NOTE_MIN_SIZE, NOTE_SIZE } from '../notes';
 import { isNumberBlock } from '../formulas';
 import { NumberSession } from './number-session';
 import { snapToGrid } from '../grid';
+import { findTemplate } from '../templates';
 export class Controller {
   readonly text: TextSession;
   readonly numbers: NumberSession;
@@ -87,6 +88,18 @@ export class Controller {
       }).catch(() => {});
     }
     this.store.change(s => { s.restored = true; });
+    // Skipped when saved work is unreadable, so saving the template cannot overwrite it.
+    if (!error) this.run(() => this.openRequestedTemplate());
+  }
+  private openRequestedTemplate() {
+    const url = new URL(window.location.href), template = findTemplate(url.searchParams.get('template'));
+    if (!template) return;
+    const added = this.workspace.addTemplatePage(template.name, template.create());
+    // Once the copy is saved, a refresh must reopen it instead of adding another.
+    if (!this.persistence.persist()) return;
+    url.searchParams.delete('template');
+    window.history.replaceState(window.history.state, '', url);
+    if (added) this.toast('Added as a new page. Your other pages are in Pages and layers.');
   }
   dispose() {
     this.abort.abort();
@@ -293,7 +306,7 @@ export class Controller {
     if (!visible.length) { s.pan = { x: 0, y: 0 }; s.zoom = 1; return; }
     const workspace = this.get('workspace');
     const b = sceneBounds(visible), desktop = innerWidth > 760;
-    const left = desktop && !workspace.hidden ? workspace.getBoundingClientRect().right || 16 + (s.sidebarWidth ?? 168) : 60;
+    const left = desktop && s.sidebar && !s.preferences.zenMode ? workspace.getBoundingClientRect().right || 16 + (s.sidebarWidth ?? 168) : 60;
     const right = desktop && reserveProperties ? 272 : desktop && !this.get('properties').hidden ? 240 : 60;
     s.zoom = Math.max(.1, Math.min(1.5, (this.width - left - right) / Math.max(b.width, 1), (this.height - 240) / Math.max(b.height, 1)));
     s.pan = { x: left + (this.width - left - right - b.width * s.zoom) / 2 - b.x * s.zoom, y: (this.height - b.height * s.zoom) / 2 - b.y * s.zoom - (innerWidth <= 760 ? 30 : 0) };
@@ -387,6 +400,7 @@ export class Controller {
     switch (action) {
       case 'open': this.get<HTMLInputElement>('open-file').click(); break;
       case 'save': this.files.save(); break;
+      case 'share': this.workspace.finish(); this.openDialog('share'); break;
       case 'export': if (!this.state.elements.length) this.toast('Draw something before exporting an image.'); else this.openDialog('export'); break;
       case 'rename': case 'help': this.openDialog(action); break;
       case 'preferences': this.state.menuPage = 'preferences'; this.state.menu = true; return;

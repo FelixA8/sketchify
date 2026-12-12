@@ -43,7 +43,7 @@ export interface State {
   editingGroup: string | null;
   connectorHint: Point | null;
   flowchart: FlowchartPreview | null;
-  menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'delete-page' | null;
+  menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'delete-page' | 'share' | null;
   contextMenu: { x: number; y: number; point: Point } | null; styleClipboard: Style | null;
   objectLink: { ids: string[]; value: string; error: string } | null;
   saveState: string; toast: { message: string; error: boolean } | null;

@@ -1,0 +1,9 @@
+.viewer { height: 100dvh; display: flex; flex-direction: column; }
+.header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line, #e5e5ee); }
+.header h1 { font-size: 15px; margin: 0; }
+.header span { font-size: 11px; margin-right: auto; opacity: .7; }
+.header nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; }
+.stage > * { margin: auto; }
+.stage > p { color: #62626f; }
+.stage img.fit { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
