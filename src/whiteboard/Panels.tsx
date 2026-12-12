@@ -16,6 +16,8 @@ export function Menu() {
   }}>
     {s.menuPage === 'preferences' ? <Preferences /> : <>
     <MenuItem action="open" label="Open a drawing" glyph="open" shortcut="⌘o" /><MenuItem action="save" label="Save to file" glyph="save" shortcut="⌘s" /><MenuItem action="export" label="Export image" glyph="export" />
+    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- navigate the top-level page from the embedded editor */}
+    <a className="menu-item" href="/templates" target="_top"><Icon name="duplicate" />Templates</a>
     <hr className="menu-separator" /><MenuItem action="rename" label="Rename drawing" glyph="text" /><MenuItem action="preferences" label="Preferences" glyph="settings" /><MenuItem action="clear" label="Clear canvas" glyph="trash" />
     <hr className="menu-separator" /><div className="menu-heading">Appearance</div><div className="theme-picker">{(['light', 'dark'] as const).map(theme => <button key={theme} data-action={theme} aria-pressed={s.theme === theme} onClick={() => run(a => a.theme(theme))}><Icon name={theme === 'light' ? 'sun' : 'moon'} />{theme === 'light' ? 'Light' : 'Dark'}</button>)}</div>
     <div className="menu-heading">Canvas background</div><div className="canvas-colors swatches">{CANVAS_BACKGROUNDS.map(option => <button key={option.light} className="swatch" style={{ '--color': option[s.theme] } as CSSProperties} data-background={option.light} aria-label={`Canvas ${option[s.theme]}`} aria-pressed={s.background.toLowerCase() === option.light} onClick={() => run(a => { a.state.background = option.light; a.persistence.schedule(); })} />)}</div>

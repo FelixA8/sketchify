@@ -63,7 +63,7 @@
 
 .nav { display: flex; gap: 32px; }
 .nav a, .footerNav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
-.nav a:hover, .footerNav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.nav a:hover, .nav a[aria-current="page"], .footerNav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 .site :is(.headerButton, .primaryButton, .secondaryButton, .previewButton) {
   display: inline-flex;
@@ -393,4 +393,44 @@
   .toolsList article { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 3px 12px; }
   .toolsList h3 { align-self: center; margin: 0; }
   .toolsList p { grid-column: 2; }
+}
+
+.templates { padding-block: 44px 72px; }
+.site .templates h1 { font-size: clamp(2.5rem, 6vw, 3.5rem); line-height: 1.1; }
+.templateList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin: 32px 0 0; padding: 0; list-style: none; }
+.templateList li { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 6px 6px 0 var(--frame-shadow); }
+.templateList img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; border-bottom: 1px solid var(--line); }
+.site .templateList h2 { font-size: 1.6rem; }
+.templateList li > a { margin-top: auto; }
+
+.useCaseBoard > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 430px;
+  object-fit: contain;
+  background: #fafaff;
+}
+.habitGrid {
+  display: grid;
+  align-content: center;
+  min-height: clamp(205px, 28vw, 390px);
+  padding: clamp(14px, 4vw, 50px);
+  background: #fafaff;
+  font-size: clamp(1rem, 2vw, 1.65rem);
+  line-height: 1.25;
+}
+.useCaseSteps { padding-inline-start: 0; margin-bottom: 0; list-style-position: inside; }
+.useCaseSteps li::marker { color: var(--ink); font-size: 1.3rem; }
+.useCaseSteps h3 { display: inline; margin: 0; }
+.useCaseSteps p { max-width: 36ch; margin-top: 8px; }
+.useCaseFooter { padding-block: 22px; border-top: 1px solid var(--line); }
+.useCaseFooter nav { display: flex; flex-wrap: wrap; gap: 2px 24px; }
+.useCaseFooter a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); text-underline-offset: 4px; }
+.useCaseFooter a:hover { color: var(--focus); }
+.homeUseCases { margin-top: 48px; padding-bottom: 0; }
+.homeUseCases nav { margin-top: 10px; }
+
+@media (max-width: 700px) {
+  .templateList { grid-template-columns: minmax(0, 1fr); }
 }

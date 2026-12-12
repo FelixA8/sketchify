@@ -5,6 +5,7 @@ import { copyElements } from './object-actions';
 import { snapshot } from './store';
 import { uid } from '../scene';
 import { funnelForecast } from '../number-blocks';
+import type { Element } from '../types';
 
 export class WorkspaceActions {
   constructor(readonly app: Controller) {}
@@ -20,18 +21,24 @@ export class WorkspaceActions {
     let number = 1; while (s.pages.some(page => page.name === `Page ${number}`)) number++;
     const page = blankPage(`Page ${number}`); s.pages.push(page); this.switchPage(page.id);
   }
-  addFunnelForecast() {
+  addFunnelForecast() { this.addTemplatePage('Funnel forecast', funnelForecast()); }
+  addTemplatePage(base: string, elements: Element[]) {
     this.finish();
-    const s = this.app.state, base = 'Funnel forecast';
+    const s = this.app.state, [first] = s.pages;
+    // An untouched workspace has nothing to keep, so the template takes the blank page's place.
+    const empty = s.pages.length === 1 && first.name === 'Page 1' && !s.elements.length
+      && !Object.keys(s.layers).length && s.background === '#ffffff';
     let name = base, copy = 2;
     while (s.pages.some(page => page.name === name)) name = base + ' ' + copy++;
     const page = blankPage(name);
-    page.elements = funnelForecast();
+    page.elements = elements;
     s.projectId ??= uid();
     s.pages.push(page);
     this.switchPage(page.id);
+    if (empty) s.pages = s.pages.filter(other => other.id === page.id);
     if (innerWidth <= 760) s.sidebar = false;
     this.app.fit(true);
+    return !empty;
   }
   renamePage(id: string, name: string) {
     const page = this.app.state.pages.find(page => page.id === id);

@@ -1,4 +1,5 @@
 import { bindFormula, FORMULA_NAME_GAP, FORMULA_NAME_INSET, FORMULA_NAME_SIZE, isNumberBlock, type NumberBlock } from './formulas';
+import { createBoundText } from './bound-text';
 import { createElement, rotatePoint, uid, unrotatedBounds } from './scene';
 import { layout } from './text';
 import type { Element, Point, TextContext } from './types';
@@ -53,6 +54,15 @@ export function flattenNumberBlocks(elements: Element[], ctx: TextContext, group
   });
 }
 
+// Resolves references between the given blocks and returns their editable value labels.
+export function bindNumberBlocks(blocks: NumberBlock[]): Element[] {
+  return blocks.map(block => {
+    block.numberBlock.inline = true;
+    block.numberBlock.references = bindFormula(block.numberBlock.input, blocks);
+    return createBoundText(block, block.numberBlock.input, { fontSize: 26, fontFamily: 2 });
+  });
+}
+
 export function funnelForecast(): Element[] {
   const blocks = [
     createFormulaRectangle({ x: 248, y: 0 }, 'visitors', '10000'),
@@ -63,13 +73,7 @@ export function funnelForecast(): Element[] {
     createFormulaRectangle({ x: 0, y: 372 }, 'revenue_per_customer', '25', 'usd'),
     createFormulaRectangle({ x: 248, y: 372 }, 'new_monthly_revenue', '=paying_customers*revenue_per_customer', 'usd'),
   ];
-  const bodies = blocks.map(block => {
-    block.numberBlock.inline = true;
-    block.numberBlock.references = bindFormula(block.numberBlock.input, blocks);
-    const body = createElement('text', block.x + 16, block.y + 16, { fontSize: 26, fontFamily: 2, textAlign: 'center' });
-    block.boundElements = [{ id: body.id, type: 'text' }];
-    return { ...body, text: block.numberBlock.input, width: block.width - 32, height: 33, containerId: block.id, verticalAlign: 'middle' as const };
-  });
+  const bodies = bindNumberBlocks(blocks);
   const arrows = [[0, 2], [1, 2], [2, 4], [3, 4], [4, 6], [5, 6]].map(([start, end]) => {
     const from = blocks[start], to = blocks[end], horizontal = from.y === to.y;
     const verticalAnchor = .94;
