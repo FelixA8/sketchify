@@ -1,3 +1,5 @@
+import { isNumberBlock, formulaOwner } from '../formulas';
+import { formulaNameArtwork } from '../number-blocks';
 import { sceneBounds, unrotatedBounds, rotatePoint } from '../scene';
 import { font, layout } from '../text';
 import { renderPaths } from '../strokes';
@@ -8,6 +10,7 @@ import { arrowType, bindingKeys, connectorPoints, isConnector } from '../connect
 import { selectionGroup } from './groups';
 import { layerModel, visibleElements } from './layers';
 import { noteDate } from '../notes';
+import { GRID_MAJOR_INTERVAL, GRID_SIZE } from '../grid';
 type SelectionHandle = Point & { key: string; pointIndex?: number };
 
 export const selectedElements = (state: State) => visibleElements(state.elements, state.layers).filter(e => state.selected.has(e.id));
@@ -82,10 +85,10 @@ export function selectionGeometry(state: State) {
   if (state.gesture?.kind === 'rotate') return { box: state.gesture.box, angle: state.gesture.delta };
   return { box: sceneBounds(selected), angle: 0 };
 }
-function drawSelectionBox(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: number) {
+function drawSelectionBox(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: number, dash: number[] = []) {
   ctx.save();
   if (angle) { ctx.translate(box.x + box.width / 2, box.y + box.height / 2); ctx.rotate(angle); ctx.translate(-box.x - box.width / 2, -box.y - box.height / 2); }
-  ctx.setLineDash([]); ctx.strokeRect(box.x - pad, box.y - pad, box.width + pad * 2, box.height + pad * 2); ctx.restore();
+  ctx.setLineDash(dash); ctx.strokeRect(box.x - pad, box.y - pad, box.width + pad * 2, box.height + pad * 2); ctx.restore();
 }
 function individualSelectionBoxes(state: State, selected: Element[]) {
   const groups = new Set<string>(), boxes: { box: Box; angle: number; pad: number }[] = [];
@@ -111,6 +114,9 @@ export function measureText(element: Element, ctx: CanvasRenderingContext2D) {
   element.width = measured.width; element.height = measured.contentHeight;
 }
 export function drawElement(element: Element, target: CanvasRenderingContext2D, state: State, dark = true, frameName = true) {
+  if (frameName && element.type === 'rectangle' && isNumberBlock(element)) {
+    drawElement(formulaNameArtwork(element, target, dark && state.theme === 'dark'), target, state, dark, false);
+  }
   target.save(); target.globalAlpha = element.opacity / 100; target.lineWidth = element.strokeWidth;
   target.lineJoin = 'round'; target.lineCap = 'round'; target.strokeStyle = dark ? ink(state, element.strokeColor) : element.strokeColor;
   const local = unrotatedBounds(element);
@@ -158,17 +164,61 @@ export function drawElement(element: Element, target: CanvasRenderingContext2D, 
   }
   target.restore();
 }
+function drawGrid(ctx: CanvasRenderingContext2D, state: State, width: number, height: number, dpr: number) {
+  const { pan, zoom, theme } = state;
+  const cell = GRID_SIZE * zoom, majorCell = cell * GRID_MAJOR_INTERVAL;
+  const startX = pan.x % majorCell - majorCell, startY = pan.y % majorCell - majorCell;
+  ctx.save();
+  for (const major of [false, true]) {
+    if (!major && cell < 10) continue;
+    const pixels = Math.min(1, zoom * (major ? 4 : 1)) * dpr;
+    const linePixels = pixels < 1 ? pixels : Math.round(pixels);
+    const center = linePixels % 2 ? 0.5 : 0;
+    const align = (position: number) => pixels < 1 ? position : (Math.round(position * dpr - center) + center) / dpr;
+    const lineWidth = linePixels / dpr;
+    const dash = lineWidth * 3, gap = lineWidth + 2;
+    const dashPeriod = dash + gap;
+    const xOrigin = major ? 0 : pan.x % dashPeriod - dashPeriod;
+    const yOrigin = major ? 0 : pan.y % dashPeriod - dashPeriod;
+    const spacing = major ? majorCell : cell;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = major ? (theme === 'dark' ? '#44444f' : '#d9d7e2') : (theme === 'dark' ? '#34343d' : '#e5e4eb');
+    ctx.setLineDash(major ? [] : [dash, gap]);
+    ctx.beginPath();
+    for (let i = 0, x = startX; x <= width + 1; x = startX + ++i * spacing) {
+      if (major || i % GRID_MAJOR_INTERVAL !== 0) { const lineX = align(x); ctx.moveTo(lineX, yOrigin); ctx.lineTo(lineX, height); }
+    }
+    for (let i = 0, y = startY; y <= height + 1; y = startY + ++i * spacing) {
+      if (major || i % GRID_MAJOR_INTERVAL !== 0) { const lineY = align(y); ctx.moveTo(xOrigin, lineY); ctx.lineTo(width, lineY); }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 export function drawCanvas(canvas: HTMLCanvasElement, state: State) {
   const ctx = canvas.getContext('2d')!, width = canvas.clientWidth, height = canvas.clientHeight;
   const dpr = devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); ctx.save();
+  if (state.grid) drawGrid(ctx, state, width, height, dpr);
   ctx.translate(state.pan.x, state.pan.y); ctx.scale(state.zoom, state.zoom);
-  if (state.grid) {
-    ctx.fillStyle = state.theme === 'dark' ? '#414149' : '#d1d0dc';
-    const start = screenToWorld(state, 0, 0), end = screenToWorld(state, width, height), step = state.zoom < .4 ? 100 : 20;
-    for (let x = Math.floor(start.x / step) * step; x < end.x; x += step) for (let y = Math.floor(start.y / step) * step; y < end.y; y += step) ctx.fillRect(x, y, 1 / state.zoom, 1 / state.zoom);
+  const visible = visibleElements(state.elements, state.layers);
+  for (const element of visible) if (element.id !== state.editing?.id) drawElement(state.editing?.container?.id === element.id ? state.editing.container : element, ctx, state, true, false);
+  const selectedRoots = visible.filter(element => state.selected.has(element.id) && !(element.containerId && state.selected.has(element.containerId)));
+  const primary = selectedRoots.length === 1 ? selectedRoots[0] : undefined;
+  const selectedOwner = primary && formulaOwner(primary, state.elements);
+  const selectedFormula = selectedOwner && (isNumberBlock(selectedOwner) ? selectedOwner
+    : state.elements.find(element => element.containerId === selectedOwner.id && isNumberBlock(element)));
+  const sourceIds = state.editing?.formula ? new Set(state.numberHint ? [state.numberHint] : [])
+    : new Set(selectedFormula?.numberBlock?.references.map(ref => ref.targetId) ?? []);
+  if (sourceIds.size) {
+    ctx.save(); ctx.strokeStyle = state.theme === 'dark' ? '#b4afff' : '#6965db';
+    ctx.lineWidth = 1.5 / state.zoom;
+    const dash = [4 / state.zoom, 3 / state.zoom];
+    for (const source of visible) if (sourceIds.has(source.id) && source.id !== primary?.id) {
+      drawSelectionBox(ctx, unrotatedBounds(source), source.angle, 5 / state.zoom, dash);
+    }
+    ctx.restore();
   }
-  for (const element of visibleElements(state.elements, state.layers)) if (element.id !== state.editing?.id) drawElement(state.editing?.container?.id === element.id ? state.editing.container : element, ctx, state, true, false);
   if (state.flowchart?.pageId === state.activePageId) for (const element of state.flowchart.elements) drawElement(element, ctx, state, true, false);
   const gesture = state.gesture;
   const connecting = gesture?.kind === 'draw' ? state.elements.find(element => element.id === gesture.id) : gesture?.kind === 'endpoint' ? state.elements.find(element => element.id === gesture.originals[0].id) : null;

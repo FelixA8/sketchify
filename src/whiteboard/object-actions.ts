@@ -1,7 +1,10 @@
 import { bounds, DEFAULT_STYLE, importScene, safeTextLink, sceneBounds, uid, unrotatedBounds, pointInElementBounds } from '../scene';
 import type { Element, Point, Style } from '../types';
 import type { Controller } from './controller';
-import { snapshot } from './store';
+import { snapshot, type CanvasClipboard } from './store';
+import { editFormula, isNumberBlock, nextFormulaName } from '../formulas';
+import { editFormulaText } from '../formula-text';
+import { flattenNumberBlocks } from '../number-blocks';
 import { svgDocument } from './files';
 import { fontsForExport } from '../fonts';
 import { IMAGE_TYPES } from '../images';
@@ -22,7 +25,10 @@ export function selectionWithChildren(elements: Element[], ids: Set<string>) {
   return elements.filter(element => selected.has(element.id));
 }
 
-export function copyElements(elements: Element[], offset: Point, preserveGroups: string[] = []): Element[] {
+export function copyElements(
+  elements: Element[], offset: Point, preserveGroups: string[] = [],
+  formulas: { destination: Element[]; samePage: boolean } = { destination: [], samePage: false },
+): Element[] {
   const ids = new Map(elements.map(element => [element.id, uid()]));
   const byId = new Map(elements.map(element => [element.id, element])), members = new Map<string, Set<string>>();
   for (const element of elements) for (const [index, group] of element.groupIds.entries()) {
@@ -32,11 +38,27 @@ export function copyElements(elements: Element[], offset: Point, preserveGroups:
   }
   // A copied member leaves its parent groups; complete child groups stay intact.
   const groups = new Map([...members].filter(([id, members]) => members.size > 1 || preserveGroups.includes(id)).map(([id]) => [id, preserveGroups.includes(id) ? id : uid()]));
+  const occupied = new Set(formulas.destination.filter(isNumberBlock).map(block => block.numberBlock.name.toLowerCase()));
+  const blocks = elements.filter(isNumberBlock), formulaIds = new Set(blocks.map(block => block.id));
+  const reserved = new Set([...occupied, ...blocks.map(block => block.numberBlock.name.toLowerCase())]);
+  const remapReference = (targetId: string | null) => targetId && formulaIds.has(targetId) ? ids.get(targetId)! : formulas.samePage ? targetId : null;
   return elements.map(element => {
     const copy = { ...snapshot(element), id: ids.get(element.id)!, x: element.x + offset.x, y: element.y + offset.y };
     if (element.frameId) copy.frameId = ids.get(element.frameId) ?? null;
     if (element.containerId) copy.containerId = ids.get(element.containerId) ?? null;
     for (const key of bindingKeys) if (element[key]) copy[key] = ids.has(element[key]!.elementId) ? { ...element[key]!, elementId: ids.get(element[key]!.elementId)! } : null;
+    if (isNumberBlock(copy)) {
+      const data = copy.numberBlock;
+      if (occupied.has(data.name.toLowerCase())) {
+        data.name = nextFormulaName(data.name, reserved);
+        reserved.add(data.name.toLowerCase());
+      }
+      data.references = data.references.map(ref => ({
+        ...ref,
+        targetId: remapReference(ref.targetId),
+      }));
+    }
+    if (copy.formulaText) copy.formulaText.references = copy.formulaText.references.map(ref => ({ ...ref, targetId: remapReference(ref.targetId) }));
     copy.groupIds = element.groupIds.filter(id => groups.has(id)).map(id => groups.get(id)!);
     if (Array.isArray(element.boundElements)) copy.boundElements = element.boundElements.filter(bound => ids.has(bound.id)).map(bound => ({ ...bound, id: ids.get(bound.id)! }));
     return copy;
@@ -51,7 +73,7 @@ export class ObjectActions {
     const s = this.app.state, elements = this.editable();
     const member = elements.find(element => s.editingGroup && element.groupIds.includes(s.editingGroup));
     const ancestors = member && s.editingGroup ? member.groupIds.slice(member.groupIds.indexOf(s.editingGroup)) : [];
-    return copyElements(elements, offset, ancestors);
+    return copyElements(elements, offset, ancestors, { destination: s.elements, samePage: true });
   }
   select(id: string, additive = false) {
     const s = this.app.state, element = s.elements.find(element => element.id === id);
@@ -122,46 +144,80 @@ export class ObjectActions {
       await navigator.clipboard.writeText(text); this.app.toast(success); return true;
     } catch { this.app.toast('Clipboard access is unavailable. Allow clipboard access in your browser and try again.', true); return false; }
   }
-  async copy(cut = false) {
-    const a = this.app, elements = snapshot(this.selected()); if (!elements.length) return;
-    if (cut && elements.some(element => a.isLocked(element))) return;
-    a.state.clipboard = elements;
-    const text = JSON.stringify({ type: 'sketchify-clipboard', elements });
-    let system = false;
-    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); system = true; } } catch { /* Internal clipboard remains available when browser permissions block writes. */ }
-    a.run(() => {
-      if (cut) {
-        const ids = new Set(elements.map(element => element.id));
-        a.removeElements(ids);
+  clipboardPayload(): CanvasClipboard {
+    const s = this.app.state, elements = snapshot(this.selected());
+    let origin: CanvasClipboard['origin'];
+    if (elements.some(element => isNumberBlock(element) || element.formulaText)) {
+      if (!s.projectId) { s.projectId = uid(); this.app.persistence.schedule(); }
+      origin = { projectId: s.projectId, pageId: s.activePageId };
+      for (const element of elements) {
+        if (isNumberBlock(element)) {
+          const data = element.numberBlock;
+          Object.assign(data, editFormula(data.input, data.references, s.elements));
+        }
+        if (element.formulaText) element.formulaText = editFormulaText(element.formulaText, s.elements);
       }
-      a.toast(system ? cut ? 'Selection cut.' : 'Selection copied.' : 'Selection copied in this tab.');
-    });
+    }
+    const payload: CanvasClipboard = { type: 'sketchify-clipboard', elements, ...(origin ? { origin } : {}) };
+    s.clipboard = payload;
+    return payload;
+  }
+  pasteDrawing(text: string, point?: Point) {
+    try {
+      const data = JSON.parse(text);
+      if (!Array.isArray(data?.elements)) return false;
+      const native = data.type === 'sketchify-clipboard';
+      const result = importScene(data, native);
+      this.app.insert(result.elements, point, native ? data.origin : undefined);
+      if (result.skipped) this.app.toast(`Pasted supported shapes; ${result.skipped} unsupported elements were skipped.`);
+      return true;
+    } catch { return false; }
+  }
+  async copy(cut = false) {
+    const a = this.app, elements = this.selected(); if (!elements.length) return;
+    if (cut && elements.some(element => a.isLocked(element))) return;
+    const text = JSON.stringify(this.clipboardPayload());
+    if (cut) a.removeElements(new Set(elements.map(element => element.id)));
+    let system = false;
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); system = true; } } catch { /* The in-app clipboard remains available. */ }
+    a.run(() => a.toast(system ? cut ? 'Selection cut.' : 'Selection copied.' : 'Selection copied in this tab.'));
   }
   async paste(point?: Point) {
-    const a = this.app;
-    const insert = (elements: Element[]) => a.run(() => a.insert(elements, point));
-    if (!navigator.clipboard?.readText && !navigator.clipboard?.read) { if (a.state.clipboard.length) insert(snapshot(a.state.clipboard)); else a.toast('Use ⌘v or Ctrl+v to paste from your clipboard.'); return; }
+    const a = this.app, { activePageId, projectId } = a.state;
+    const stillOnPage = () => a.state.activePageId === activePageId && a.state.projectId === projectId;
+    const fallback = () => {
+      const payload = a.state.clipboard;
+      if (!payload?.elements.length) return false;
+      a.run(() => a.insert(snapshot(payload.elements), point, payload.origin));
+      return true;
+    };
+    if (!navigator.clipboard?.readText && !navigator.clipboard?.read) {
+      if (!fallback()) a.toast('Use ⌘v or Ctrl+v to paste from your clipboard.');
+      return;
+    }
     try {
       let text = '';
       if (navigator.clipboard.read) {
         const items = await navigator.clipboard.read();
         const images = items.map(item => ({ item, type: item.types.find(type => IMAGE_TYPES.includes(type)) })).filter(entry => entry.type);
-        if (images.length) { await a.images.paste(await Promise.all(images.map(entry => entry.item.getType(entry.type!))), point); return; }
+        if (images.length) {
+          const files = await Promise.all(images.map(entry => entry.item.getType(entry.type!)));
+          if (stillOnPage()) await a.images.paste(files, point);
+          return;
+        }
         const plain = items.find(item => item.types.includes('text/plain'));
         if (plain) text = await (await plain.getType('text/plain')).text();
       } else text = await navigator.clipboard.readText();
-      try {
-        const data = JSON.parse(text);
-        if (Array.isArray(data.elements)) { const result = importScene(data); insert(result.elements); return; }
-      } catch { /* Ordinary clipboard text becomes a canvas label. */ }
-      if (text) a.run(() => {
+      if (text && stillOnPage()) a.run(() => {
+        if (this.pasteDrawing(text, point)) return;
         const p = point ?? a.world(a.width / 2, a.height / 2);
         const element = { ...a.createDrawingElement('text', p), text: text.slice(0, 10000) };
         a.measure(element); a.state.elements.push(element); a.state.selected = new Set([element.id]); a.commit();
       });
     } catch {
-      if (a.state.clipboard.length) insert(snapshot(a.state.clipboard));
-      else a.toast('Use ⌘v or Ctrl+v to paste, or allow clipboard access in your browser.', true);
+      if (!stillOnPage()) return;
+      if (fallback()) return;
+      a.toast('Use ⌘v or Ctrl+v to paste, or allow clipboard access in your browser.', true);
     }
   }
   async copyFormat(format: 'png' | 'svg' | 'text') {
@@ -169,8 +225,9 @@ export class ObjectActions {
     if (format === 'text') { await this.writeText(elements.filter(element => element.type === 'text').map(element => element.text).join('\n'), 'Text copied.'); return; }
     try {
       if (format === 'svg') {
-        const fonts = await fontsForExport(elements);
-        await this.writeText(svgDocument(elements, null, a.ctx, fonts), 'SVG copied.');
+        const staticElements = flattenNumberBlocks(elements, a.ctx);
+        const fonts = await fontsForExport(staticElements);
+        await this.writeText(svgDocument(staticElements, null, a.ctx, fonts), 'SVG copied.');
       } else {
         if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Image clipboard unavailable');
         const blob = a.files.pngBlob(elements, false);

@@ -6,6 +6,8 @@ import { Icon, Sloppiness, StrokeWidth } from './Icon';
 import { HANDWRITING_FONT, EXCALIFONT } from '../fonts';
 import { layerModel } from './layers';
 import { NOTE_COLORS } from '../notes';
+import { formulaOwner, numericValue } from '../formulas';
+import { NumberProperties } from './NumberEditor';
 import { arrowType } from '../connectors';
 function Section({ label, children }: { label: string; children: ReactNode }) { return <div className="prop-section"><span className="prop-label">{label}</span>{children}</div>; }
 function Swatches({ property, colors, value }: { property: 'strokeColor' | 'backgroundColor'; colors: string[]; value: string }) {
@@ -78,7 +80,7 @@ function Opacity({ value }: { value: number }) {
 }
 export function Properties() {
   const { state: s, run } = useBoard(), selected = selectedElements(s);
-  const show = !s.preferences.zenMode && s.panel && !['hand', 'eraser', 'frame'].includes(s.tool) && (!!s.editing || s.tool !== 'selection' || selected.length > 0);
+  const show = !s.editing?.formula && !s.preferences.zenMode && s.panel && !['hand', 'eraser', 'frame'].includes(s.tool) && (!!s.editing || s.tool !== 'selection' || selected.length > 0);
   const noteParent = s.editing?.container?.type === 'stickynote' ? s.editing.container : selected.find(element => element.type === 'stickynote') ?? s.elements.find(element => element.type === 'stickynote' && selected.some(text => text.containerId === element.id));
   const notes = s.tool === 'stickynote' || !!noteParent && (!!s.editing || selected.every(element => element.type === 'stickynote' || element.type === 'text' && s.elements.some(parent => parent.type === 'stickynote' && parent.id === element.containerId)));
   const style = notes ? noteParent ?? s.noteStyle : s.editing?.element || selected[0] || s.style;
@@ -93,7 +95,13 @@ export function Properties() {
   const alignmentTargets = alignmentSelection.map(element => ['rectangle', 'stickynote'].includes(element.type) ? s.elements.find(text => text.type === 'text' && text.containerId === element.id) ?? element : element);
   const rectangleText = alignmentSelection.length > 0 && alignmentSelection.every(element => ['rectangle', 'stickynote'].includes(element.type) || element.type === 'text' && (['rectangle', 'stickynote'].includes(s.editing?.container?.type ?? '') || s.elements.some(parent => parent.id === element.containerId && ['rectangle', 'stickynote'].includes(parent.type))));
   const standaloneText = alignmentSelection.length ? alignmentSelection.every(element => element.type === 'text' && !element.containerId) : s.tool === 'text';
+  const roots = selected.filter(element => !element.containerId || !s.selected.has(element.containerId));
+  const root = !s.editing && roots.length === 1 ? roots[0] : undefined;
+  const body = root && (root.type === 'text' ? root : s.elements.find(element => element.type === 'text' && element.containerId === root.id));
+  const owner = body && formulaOwner(body, s.elements);
+  const item = root?.type === 'rectangle' ? root : owner && body && (owner.numberBlock || body.formulaText || numericValue(body.text.trim()) !== null) ? owner : undefined;
   return <section id="properties" className="surface properties" aria-label="Shape properties" hidden={!show}>
+    {item && <NumberProperties item={item} key={item.id} />}
     {!images && <Section label={notes ? 'Text color' : 'Stroke'}><Swatches property="strokeColor" colors={['#1b1b1f', '#c92a2a', '#2b8a3e', '#1971c2', '#e67700']} value={style.strokeColor} /></Section>}
     {notes && <Section label="Note color"><Swatches property="backgroundColor" colors={[...NOTE_COLORS]} value={style.backgroundColor} /></Section>}
     {!images && (!text && !notes ? <>

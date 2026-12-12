@@ -7,7 +7,19 @@ test('the public homepage and its metadata work without JavaScript', async ({ br
     await expect(page).toHaveTitle('Online Whiteboard for Hand-Drawn Diagrams | Sketchify');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('An online whiteboard for hand-drawn diagrams');
     await expect(page.getByRole('link', { name: 'Open whiteboard' }).first()).toHaveAttribute('href', '/app');
+    const hero = page.getByRole('region', { name: 'An online whiteboard for hand-drawn diagrams' });
+    await expect(hero.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', 'https://github.com/FelixA8/sketchify');
     await expect(page.getByRole('button', { name: 'Try drawing here' })).toBeHidden();
+
+    const features = page.getByRole('region', { name: 'About Sketchify' });
+    await expect(page.locator('#saving + section')).toHaveAccessibleName('About Sketchify');
+    await expect(features.getByRole('heading')).toHaveText(['Open source', 'Free and easy to use', 'Pages and tabs', 'Saved on your device']);
+    await expect(features.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', 'https://github.com/FelixA8/sketchify');
+    await expect(features.getByRole('img')).toHaveCount(3);
+    const pagesPreview = features.getByRole('img', { name: /Monthly Budget and Daily Calories/ });
+    await pagesPreview.scrollIntoViewIfNeeded();
+    await expect.poll(() => pagesPreview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(440);
+    await expect(features.getByRole('button')).toHaveCount(0);
 
     const footer = page.getByRole('navigation', { name: 'Footer navigation' });
     await expect(footer.getByRole('heading')).toHaveText(['Whiteboard', 'Resources', 'Contact', 'Credits']);
@@ -30,6 +42,38 @@ test('the public homepage and its metadata work without JavaScript', async ({ br
     expect(await robots.text()).toContain(`Sitemap: ${new URL('/sitemap.xml', canonical).href}`);
     expect(await editor.text()).toContain('name="robots" content="noindex, follow"');
   } finally { await page.close(); }
+});
+
+test('the hero and feature section open the GitHub repo from the keyboard', async ({ page }) => {
+  const repo = 'https://github.com/FelixA8/sketchify';
+  await page.route(repo, route => route.fulfill({ body: 'Sketchify repository' }));
+  for (const name of ['An online whiteboard for hand-drawn diagrams', 'About Sketchify']) {
+    await page.goto('/');
+    const link = page.getByRole('region', { name }).getByRole('link', { name: 'View on GitHub' });
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(repo);
+  }
+});
+
+test('reduced motion keeps still previews and allows manual mobile playback', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  for (const [asset, label] of [['first-sketch', 'drawing'], ['save-backup', 'backup']]) {
+    const play = page.getByRole('button', { name: `Play ${label} demo` });
+    const video = page.locator(`#demo-${asset}`);
+    await play.scrollIntoViewIfNeeded();
+    expect(await video.getAttribute('src')).toBeNull();
+    await play.press('Enter');
+    await expect(page.getByRole('button', { name: `Pause ${label} demo` })).toBeVisible();
+    await expect(video).toHaveAttribute('src', `/examples/${asset}-mobile.mp4`);
+    await expect(video).toHaveJSProperty('videoWidth', 1260);
+    await expect(video).toHaveJSProperty('videoHeight', 1260);
+    await page.getByRole('button', { name: `Pause ${label} demo` }).press('Enter');
+    await expect(video).toHaveJSProperty('paused', true);
+  }
 });
 
 test('the online whiteboard URL serves the homepage and links to the editor', async ({ page }) => {
@@ -73,8 +117,10 @@ for (const [width, colorScheme, gutter] of [
   [1440, 'dark', 32],
 ] as const) {
   test(`landing stays white and fits ${width}px with a ${colorScheme} system preference`, async ({ page }, testInfo) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ colorScheme });
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.goto('/');
     const root = page.locator('html');
     await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -93,6 +139,10 @@ for (const [width, colorScheme, gutter] of [
     await expect(page.getByRole('button', { name: 'Try drawing here' })).toHaveCSS('font-family', handwriting);
     await expect(page.getByText('launch-plan.sketchify', { exact: true })).toHaveCSS('font-family', handwriting);
     await expect(page.getByRole('link', { name: 'GitHub repository' })).toHaveCSS('font-family', handwriting);
+    const hero = page.getByRole('region', { name: 'An online whiteboard for hand-drawn diagrams' });
+    const repository = hero.getByRole('link', { name: 'View on GitHub' });
+    await expect(repository).toBeInViewport();
+    await expect(repository).toHaveCSS('min-height', '44px');
     await expect(page.getByRole('img', { name: /hand-drawn flowchart/i })).toBeVisible();
     for (const section of [page.getByRole('banner'), page.getByRole('region', { name: 'Take your drawing with you' }), page.getByRole('contentinfo')]) {
       await expect(section).toHaveCSS('margin-inline-start', `${gutter}px`);
@@ -100,13 +150,29 @@ for (const [width, colorScheme, gutter] of [
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(page.locator('iframe')).toHaveCount(0);
+    const features = page.getByRole('region', { name: 'About Sketchify' });
+    const savingBounds = await page.locator('#saving').boundingBox();
+    const featureBounds = await features.boundingBox();
+    expect(featureBounds?.x).toBe(savingBounds?.x);
+    expect(featureBounds?.width).toBe(savingBounds?.width);
+    for (const [name, asset] of [[/A rectangle and ellipse/, 'first-sketch'], [/main menu is open/, 'save-backup']] as const) {
+      const preview = features.getByRole('img', { name });
+      await preview.scrollIntoViewIfNeeded();
+      await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+      const suffix = width <= 540 ? '-mobile' : '';
+      expect(await preview.evaluate((img: HTMLImageElement) => new URL(img.currentSrc).pathname)).toBe(`/examples/${asset}${suffix}.webp`);
+    }
     if (testInfo.project.name === 'chromium') {
       await page.screenshot({ path: `artifacts/landing-spacing/${width}-${colorScheme}.png`, fullPage: true });
+      await features.screenshot({ path: `artifacts/landing-features/${width}-${colorScheme}.png` });
+      await features.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Pages and tabs' }) })
+        .screenshot({ path: `artifacts/landing-pages/${width}-${colorScheme}.png` });
     }
     for (const name of ['Drawing tools', 'Contacts']) {
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name }).click();
       await expect(page).toHaveURL(name === 'Drawing tools' ? /#drawing-tools$/ : /#contacts$/);
     }
+    expect(pageErrors).toEqual([]);
   });
 }
 

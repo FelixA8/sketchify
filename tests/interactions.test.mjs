@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { layout } from '../src/text.ts';
 import { drawElement } from '../src/whiteboard/canvas.ts';
+import { bindFormula, pageFormulaResults } from '../src/formulas.ts';
+import { createFormulaRectangle } from '../src/number-blocks.ts';
+import { createElement } from '../src/scene.ts';
 GlobalFonts.register(readFileSync(new URL('../public/fonts/patrick-hand/PatrickHand-Regular.ttf', import.meta.url)), 'Patrick Hand');
 function draw(app, type, start = { x: 400, y: 250 }, end = { x: 560, y: 350 }, modifiers = {}) {
   app.tool(type);
@@ -18,6 +21,62 @@ test('every drawing tool inserts seeded geometry and completed gestures create o
   assert.deepEqual(app.scene().map(e => e.type), ['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw']);
   app.click(app.get('undo-button')); assert.equal(app.scene().length, 5);
   app.click(app.get('redo-button')); assert.equal(app.scene().length, 6);
+});
+test('formula editor accepts a suggestion and commits through virtual keyboard line events', () => {
+  const source = {
+    ...createElement('text', 60, 230), text: '30',
+    numberBlock: { name: 'baseline', input: '30', references: [], inline: true },
+  };
+  const app = createApp({ width: 390, savedElements: [source] });
+  app.tool('text');
+  app.click(app.canvas, { clientX: 70, clientY: 420 });
+  app.input('=base');
+  app.key('ArrowDown');
+  const option = app.document.querySelector('[role="option"]');
+  assert.equal(option.getAttribute('aria-selected'), 'true');
+  assert.equal(app.dispatch(app.editor, 'beforeinput', { inputType: 'insertParagraph' }).defaultPrevented, true);
+  assert.equal(app.editor.textContent, '=baseline');
+  assert.equal(app.editor.hidden, false);
+  assert.equal(app.dispatch(app.editor, 'beforeinput', { inputType: 'insertLineBreak' }).defaultPrevented, true);
+  assert.equal(app.editor.hidden, true);
+  const [original, result] = app.scene();
+  assert.equal(result.text, '30');
+  assert.equal(result.numberBlock.references[0].targetId, original.id);
+});
+test('picking an empty diamond keeps a stable reference when its value is later entered', () => {
+  const shape = { ...createElement('diamond', 280, 220), width: 180, height: 110 };
+  const app = createApp({ savedElements: [shape] });
+  app.tool('text');
+  app.click(app.canvas, { clientX: 500, clientY: 410 });
+  app.input('=');
+  app.click(app.canvas, { clientX: 370, clientY: 275 });
+  assert.equal(app.editor.textContent, '=diamond');
+  app.key('Enter');
+  const [original, source, formula] = app.scene();
+  assert.equal(original.width, shape.width);
+  assert.equal(original.height, shape.height);
+  assert.equal(source.containerId, original.id);
+  assert.equal(source.numberBlock.name, 'diamond');
+  assert.equal(formula.numberBlock.references[0].targetId, source.id);
+  assert.equal(pageFormulaResults(app.scene()).get(formula.id).error, 'empty');
+
+  const restored = createApp({ savedElements: app.scene() });
+  restored.click(restored.canvas, { clientX: 280, clientY: 275 });
+  restored.key('Enter');
+  restored.input('42');
+  restored.key('Enter', { ctrlKey: true });
+  const elements = restored.scene();
+  assert.equal(elements.find(element => element.containerId === original.id).id, source.id);
+  assert.deepEqual(pageFormulaResults(elements).get(formula.id), { value: 42 });
+});
+test('sticky note touch placement suppresses the compatibility mouse event before opening its editor', () => {
+  const app = createApp({ width: 390 });
+  app.tool('stickynote');
+  const point = { clientX: 70, clientY: 350, pointerId: 1, pointerType: 'touch' };
+  assert.equal(app.dispatch(app.canvas, 'pointerdown', point).defaultPrevented, true);
+  app.dispatch(app.canvas, 'pointerup', point);
+  assert.equal(app.document.activeElement, app.editor);
+  assert.equal(app.editor.hidden, false);
 });
 test('move, resize, cancellation and nudge preserve seeds and history', () => {
   const app = createApp(); draw(app, 'rectangle'); const original = app.scene()[0];
@@ -35,6 +94,49 @@ test('move, resize, cancellation and nudge preserve seeds and history', () => {
   assert.equal(app.scene()[0].width, 220); assert.equal(app.scene()[0].height, 130);
   app.key('ArrowRight', { shiftKey: true }); assert.equal(app.scene()[0].x, original.x + 40);
   app.click(app.get('undo-button')); assert.equal(app.scene()[0].x, original.x + 30);
+});
+test('cancelling an Alt-drag removes the formula copy and restores selection and connectors', () => {
+  const source = createFormulaRectangle({ x: 225, y: 215 }, 'A1', '30');
+  const total = createFormulaRectangle({ x: 500, y: 215 }, 'total', '=A1*2');
+  total.numberBlock.references = bindFormula(total.numberBlock.input, [source, total]);
+  const arrow = {
+    ...createElement('arrow', 409, 256), width: 91, points: [[0, 0], [91, 0]],
+    startBinding: { elementId: source.id, fixedPoint: [1, .5], focus: 0, gap: 0 },
+    endBinding: { elementId: total.id, fixedPoint: [0, .5], focus: 0, gap: 0 },
+  };
+  const app = createApp({ savedElements: [arrow, source, total] });
+  const before = app.scene();
+  const start = { clientX: 535, clientY: 255, pointerId: 1 };
+  const end = { clientX: 795, clientY: 330, pointerId: 1 };
+  const startCopy = (pointerType = 'mouse') => {
+    app.dispatch(app.canvas, 'pointerdown', { ...start, pointerType, altKey: true });
+    app.dispatch(app.canvas, 'pointermove', { ...end, pointerType, altKey: true });
+    assert.equal(app.document.querySelector('.number-properties code').textContent, 'total_2');
+  };
+  const assertCancelled = () => {
+    assert.deepEqual(app.scene(), before);
+    assert.equal(app.document.querySelector('.number-properties code').textContent, 'total');
+    assert.equal(app.get('undo-button').disabled, true);
+  };
+
+  app.click(app.canvas, start);
+  startCopy();
+  app.key('Escape', { altKey: true });
+  app.dispatch(app.canvas, 'pointerup', end);
+  assertCancelled();
+
+  startCopy('touch');
+  app.dispatch(app.canvas, 'pointercancel', { ...end, pointerType: 'touch' });
+  assertCancelled();
+
+  startCopy();
+  app.dispatch(app.canvas, 'pointerup', end);
+  const committed = app.scene(), copy = committed.find(element => element.numberBlock?.name === 'total_2');
+  assert.equal(copy.x, total.x + end.clientX - start.clientX);
+  assert.equal(copy.y, total.y + end.clientY - start.clientY);
+  assert.deepEqual(pageFormulaResults(committed).get(copy.id), { value: 60 });
+  app.click(app.get('undo-button')); assert.deepEqual(app.scene(), before);
+  app.click(app.get('redo-button')); assert.deepEqual(app.scene(), committed);
 });
 test('dragging a selected shape from the middle or along a side resizes only that axis', () => {
   const app = createApp(); draw(app, 'rectangle');
@@ -300,6 +402,47 @@ test('grid, tool lock, pan, zoom, fit and reset retain local state', () => {
   let local = JSON.parse(app.window.localStorage.getItem('sketchify.scene.v1')).local; assert.deepEqual(local.pan, { x: -30, y: -40 });
   app.click(app.get('zoom-in')); app.scene(); local = JSON.parse(app.window.localStorage.getItem('sketchify.scene.v1')).local; assert.equal(local.zoom, 1.2);
   app.key('!', { shiftKey: true }); app.key(')', { shiftKey: true }); assert.equal(app.get('zoom-reset').textContent, '100%');
+});
+test('grid movement aligns a selection as a unit, supports fine nudges, and survives undo and reload', () => {
+  const app = createApp({ savedLocal: { grid: true }, savedElements: [
+    { id: 'a', type: 'rectangle', x: 403, y: 247, width: 116, height: 80, backgroundColor: '#fff', groupIds: ['group'] },
+    { id: 'b', type: 'rectangle', x: 527, y: 278, width: 40, height: 40, groupIds: ['group'] },
+  ] });
+  const positions = board => board.scene().map(({ x, y }) => [x, y]);
+  app.dispatch(app.canvas, 'pointerdown', { clientX: 450, clientY: 275 });
+  app.dispatch(app.canvas, 'pointermove', { clientX: 451, clientY: 276 });
+  app.dispatch(app.canvas, 'pointerup');
+  assert.deepEqual(positions(app), [[403, 247], [527, 278]]);
+  app.dispatch(app.canvas, 'pointerdown', { clientX: 450, clientY: 275 });
+  app.dispatch(app.canvas, 'pointermove', { clientX: 477, clientY: 308 });
+  app.dispatch(app.canvas, 'pointerup');
+  assert.deepEqual(positions(app), [[440, 280], [564, 311]]);
+  app.key('ArrowRight'); app.key('ArrowDown', { shiftKey: true });
+  assert.deepEqual(positions(app), [[460, 281], [584, 312]]);
+  for (let i = 0; i < 3; i++) app.key('z', { ctrlKey: true });
+  assert.deepEqual(positions(app), [[403, 247], [527, 278]]);
+  app.key('z', { ctrlKey: true, shiftKey: true });
+  assert.deepEqual(positions(app), [[440, 280], [564, 311]]);
+  const reload = createApp({ storageEntries: { 'sketchify.scene.v1': app.window.localStorage.getItem('sketchify.scene.v1') } });
+  assert.deepEqual(positions(reload), [[440, 280], [564, 311]]);
+});
+test('grid snapping can be bypassed mid-gesture and leaves freehand strokes smooth', () => {
+  const app = createApp({ savedLocal: { grid: true } });
+  const start = { x: 403, y: 247 }, end = { x: 555, y: 349 };
+  draw(app, 'rectangle', start, end, { ctrlKey: true });
+  const [rectangle] = app.scene();
+  assert.deepEqual([rectangle.x, rectangle.y, rectangle.width, rectangle.height], [403, 247, 152, 102]);
+  draw(app, 'freedraw', start, end);
+  const stroke = app.scene()[1];
+  assert.deepEqual([stroke.x, stroke.y, ...stroke.points.at(-1)], [403, 247, 152, 102]);
+
+  app.tool('rectangle');
+  app.dispatch(app.canvas, 'pointerdown', { clientX: start.x, clientY: start.y });
+  app.dispatch(app.canvas, 'pointermove', { clientX: end.x, clientY: end.y });
+  app.key('Meta', { metaKey: true });
+  app.dispatch(app.canvas, 'pointerup');
+  const shape = app.scene()[2];
+  assert.deepEqual([shape.x, shape.y, shape.width, shape.height], [400, 240, 155, 109]);
 });
 test('retired library data does not affect startup, scene editing or selection controls', () => {
   for (const width of [1440, 375]) {

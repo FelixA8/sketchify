@@ -4,6 +4,7 @@ import { layerAncestors, layerMembers, layerModel, moveLayer } from './layers';
 import { copyElements } from './object-actions';
 import { snapshot } from './store';
 import { uid } from '../scene';
+import { funnelForecast } from '../number-blocks';
 
 export class WorkspaceActions {
   constructor(readonly app: Controller) {}
@@ -12,12 +13,25 @@ export class WorkspaceActions {
     if (id === this.app.state.activePageId || !this.app.state.pages.some(page => page.id === id)) return;
     this.finish(); activatePage(this.app.state, id);
     for (const element of this.app.state.elements) if (element.type === 'text') this.app.measure(element);
-    this.app.syncGeometry(); this.app.store.pageHistory(); this.app.persistence.schedule();
+    this.app.refreshSceneGeometry(); this.app.store.pageHistory(); this.app.persistence.schedule();
   }
   addPage() {
     this.finish(); const s = this.app.state;
     let number = 1; while (s.pages.some(page => page.name === `Page ${number}`)) number++;
     const page = blankPage(`Page ${number}`); s.pages.push(page); this.switchPage(page.id);
+  }
+  addFunnelForecast() {
+    this.finish();
+    const s = this.app.state, base = 'Funnel forecast';
+    let name = base, copy = 2;
+    while (s.pages.some(page => page.name === name)) name = base + ' ' + copy++;
+    const page = blankPage(name);
+    page.elements = funnelForecast();
+    s.projectId ??= uid();
+    s.pages.push(page);
+    this.switchPage(page.id);
+    if (innerWidth <= 760) s.sidebar = false;
+    this.app.fit(true);
   }
   renamePage(id: string, name: string) {
     const page = this.app.state.pages.find(page => page.id === id);
@@ -52,10 +66,10 @@ export class WorkspaceActions {
   }
   replaceProject(project: Project) {
     this.finish(); const s = this.app.state;
-    s.pages = project.pages; s.activePageId = ''; s.name = project.name;
+    s.projectId = project.projectId; s.pages = project.pages; s.activePageId = ''; s.name = project.name;
     activatePage(s, project.activePageId); this.app.store.resetHistory(true);
     for (const element of s.elements) if (element.type === 'text') this.app.measure(element);
-    this.app.syncGeometry(); this.app.persistence.schedule();
+    this.app.refreshSceneGeometry(); this.app.persistence.schedule();
   }
   replaceCanvas(page: CanvasPage, name: string) {
     if (this.app.state.pages.length === 1) {

@@ -155,7 +155,7 @@ function WorkspacePanel() {
       }}>
       <WorkspaceResize />
       <section className="workspace-pages" aria-labelledby="pages-heading">
-        <div className="workspace-heading"><h2 id="pages-heading">Pages</h2><button className="workspace-icon" aria-label="Add page" title="Add page" onClick={() => run(a => a.workspace.addPage())}><Icon name="plus" /></button><button className="workspace-icon" aria-label="Close sidebar" onClick={closeSidebar}><Icon name="sidebar" /></button></div>
+        <div className="workspace-heading"><h2 id="pages-heading">Pages</h2><button className="workspace-icon" aria-label="Add page" title="Add page" onClick={() => run(a => a.workspace.addPage())}><Icon name="plus" /></button><button className="workspace-icon" aria-label="Add funnel forecast" title="Add funnel forecast" onClick={() => run(a => a.workspace.addFunnelForecast())}><Icon name="funnel" /></button><button className="workspace-icon" aria-label="Close sidebar" onClick={closeSidebar}><Icon name="sidebar" /></button></div>
         <ul className="page-list">{s.pages.map((page, index) => <li key={page.id}>
           <div className="workspace-row page-row" data-selected={s.activePageId === page.id} data-drop={drop?.id === page.id ? drop.position : undefined} draggable={editing !== `p:${page.id}`}
             onDragStart={event => { event.dataTransfer.setData('application/x-sketchify-page', page.id); event.dataTransfer.effectAllowed = 'move'; setDrag({ kind: 'page', id: page.id }); }}

@@ -1,8 +1,8 @@
-import { createElement, pointInElementBounds, sceneBounds } from '../scene';
+import { createElement, pointInElementBounds, sceneBounds, uid } from '../scene';
 import type { ArrowType, Element, Point, Style, Tool } from '../types';
 import { selectedElements, screenToWorld, measureText } from './canvas';
 import { createPersistence, loadStorage } from './persistence';
-import { snapshot, type Store, type State, type Preference } from './store';
+import { snapshot, type Store, type State, type Preference, type ClipboardOrigin } from './store';
 import { TextSession } from './text-session';
 import { FileActions } from './files';
 import { mountGestures } from './gestures';
@@ -16,8 +16,12 @@ import { selectionGroup } from './groups';
 import { WorkspaceActions } from './workspace-actions';
 import { layerModel, visibleElements } from './layers';
 import { NOTE_MIN_SIZE, NOTE_SIZE } from '../notes';
+import { isNumberBlock } from '../formulas';
+import { NumberSession } from './number-session';
+import { snapToGrid } from '../grid';
 export class Controller {
   readonly text: TextSession;
+  readonly numbers: NumberSession;
   readonly files: FileActions;
   readonly objects: ObjectActions;
   readonly images: ImageActions;
@@ -32,7 +36,7 @@ export class Controller {
     this.persistence = createPersistence(store, (message, error) => this.toast(message, error));
     this.text = new TextSession(this); this.files = new FileActions(this); this.objects = new ObjectActions(this);
     this.images = new ImageActions(this);
-    this.workspace = new WorkspaceActions(this);
+    this.workspace = new WorkspaceActions(this); this.numbers = new NumberSession(this);
   }
   get state() { return this.store.state; }
   get canvas() { return this.get<HTMLCanvasElement>('canvas'); }
@@ -49,7 +53,7 @@ export class Controller {
     let error = '';
     try { error = loadStorage(this.store, localStorage); }
     catch { error = 'Saved data could not be read. You can open an exported .excalidraw file from the menu.'; }
-    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.syncGeometry(); });
+    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); });
     this.store.resetHistory();
     mountGestures(this); mountKeyboard(this); this.text.mount(); this.files.mount();
     this.listen(this.get('properties'), 'input', event => {
@@ -71,7 +75,7 @@ export class Controller {
     this.listen(document, 'pointerdown', event => {
       this.cancelLayerNavigation();
       const target = event.target as HTMLElement;
-      if (!target.closest('#canvas, #text-editor, #properties, #text-formatting, #style-toggle')) this.text.finish();
+      if (!target.closest('#canvas, #text-editor, #formula-suggestions, [data-formula-reference], #properties, #text-formatting, #style-toggle')) this.text.finish();
       if (!target.closest('#menu, #menu-button')) this.state.menu = false;
       if (!target.closest('#object-context-menu')) this.state.contextMenu = null;
     });
@@ -93,17 +97,18 @@ export class Controller {
     this.store.change(s => { s.toast = { message, error }; }); clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.store.change(s => { s.toast = null; }), error ? 7000 : 3500);
   }
-  syncGeometry() { fitBoundLabels(this.state.elements, this.ctx); syncConnectors(this.state.elements); }
+  syncGeometry() { fitBoundLabels(this.state.elements, this.ctx, this.state.grid ? 'grown' : undefined); syncConnectors(this.state.elements); }
+  refreshSceneGeometry() { this.numbers.refresh(); this.syncGeometry(); }
   private remeasureScene() {
     for (const element of this.state.elements) if (element.type === 'text') this.measure(element);
-    this.syncGeometry();
+    this.refreshSceneGeometry();
   }
   private refreshFonts() {
     if (!this.fontRefreshPending || this.state.gesture) return;
     this.fontRefreshPending = false;
     this.remeasureScene(); this.text.refreshFontMetrics(); this.persistence.schedule();
   }
-  commit() { this.cancelLayerNavigation(); this.syncGeometry(); this.store.commit(); this.persistence.schedule(); }
+  commit() { this.cancelLayerNavigation(); this.refreshSceneGeometry(); this.store.commit(); this.persistence.schedule(); }
   rebindConnectors(originals: Element[]) {
     const ids = new Set(originals.map(element => element.id));
     for (const original of originals) {
@@ -127,7 +132,7 @@ export class Controller {
   interactive() { return this.visible().filter(element => !this.isLocked(element)); }
   world(x: number, y: number) { return screenToWorld(this.state, x, y); }
   point(event: MouseEvent) { const rect = this.canvas.getBoundingClientRect(); return this.world(event.clientX - rect.left, event.clientY - rect.top); }
-  snap(p: Point) { return this.state.grid ? { x: Math.round(p.x / 20) * 20, y: Math.round(p.y / 20) * 20 } : p; }
+  snap(p: Point, bypass = false) { return this.state.grid && !bypass ? snapToGrid(p) : p; }
   frameAt(point: Point) {
     const { elements, layers } = this.state;
     if (!elements.some(element => element.type === 'frame')) return undefined;
@@ -147,19 +152,29 @@ export class Controller {
   }
   measure(element: Element) { measureText(element, this.ctx); }
   editFrameName(id: string) {
-    const frame = this.state.elements.find(element => element.id === id && element.type === 'frame');
-    if (!frame || this.isLocked(frame)) return;
+    const shape = this.state.elements.find(element => element.id === id);
+    if (!shape || !['frame', 'rectangle'].includes(shape.type) || this.isLocked(shape)) return;
     this.text.finish(); this.finishFrameName();
     this.objects.select(id); this.state.frameEditing = id;
     this.state.menu = false; this.state.contextMenu = null;
   }
-  finishFrameName(cancel = false) {
-    const id = this.state.frameEditing;
+  finishFrameName(cancel = false, keepInvalid = false) {
+    const s = this.state, id = s.frameEditing;
     if (!id) return;
-    const name = this.get<HTMLInputElement>('frame-name')?.value.trim() || 'Frame';
-    this.state.frameEditing = null;
-    const frame = this.state.elements.find(element => element.id === id && element.type === 'frame');
-    if (!cancel && frame && !this.isLocked(frame) && name !== (frame.name || 'Frame')) { frame.name = name; this.commit(); }
+    const field = this.get<HTMLInputElement>('frame-name'), name = field?.value.trim() ?? '';
+    const shape = s.elements.find(element => element.id === id);
+    if (!cancel && field && shape && !this.isLocked(shape)) {
+      if (shape.type === 'rectangle' && name) {
+        const error = this.numbers.rename(shape, name);
+        if (error) {
+          this.toast(error, true);
+          if (keepInvalid) { field.setAttribute('aria-invalid', 'true'); field.focus({ preventScroll: true }); return false; }
+        }
+      } else if (shape.type === 'frame' && (name || 'Frame') !== (shape.name || 'Frame')) {
+        shape.name = name || 'Frame'; this.commit();
+      }
+    }
+    s.frameEditing = null;
   }
   setTool(tool: Tool) {
     this.text.finish(); const s = this.state; s.tool = tool; s.cursor = null; s.connectorHint = null;
@@ -271,13 +286,15 @@ export class Controller {
     this.text.finish(); const p = this.world(anchor.x, anchor.y), s = this.state;
     s.zoom = Math.max(.1, Math.min(5, next)); s.pan = { x: anchor.x - p.x * s.zoom, y: anchor.y - p.y * s.zoom }; this.persistence.schedule();
   }
-  fit() {
+  fit(reserveProperties = false) {
     this.cancelLayerNavigation();
     this.text.finish(); const s = this.state;
     const visible = this.visible();
     if (!visible.length) { s.pan = { x: 0, y: 0 }; s.zoom = 1; return; }
     const workspace = this.get('workspace');
-    const b = sceneBounds(visible), left = innerWidth > 760 && !workspace.hidden ? workspace.getBoundingClientRect().right || 16 + (s.sidebarWidth ?? 168) : 60, right = innerWidth > 760 && !this.get('properties').hidden ? 240 : 60;
+    const b = sceneBounds(visible), desktop = innerWidth > 760;
+    const left = desktop && !workspace.hidden ? workspace.getBoundingClientRect().right || 16 + (s.sidebarWidth ?? 168) : 60;
+    const right = desktop && reserveProperties ? 272 : desktop && !this.get('properties').hidden ? 240 : 60;
     s.zoom = Math.max(.1, Math.min(1.5, (this.width - left - right) / Math.max(b.width, 1), (this.height - 240) / Math.max(b.height, 1)));
     s.pan = { x: left + (this.width - left - right - b.width * s.zoom) / 2 - b.x * s.zoom, y: (this.height - b.height * s.zoom) / 2 - b.y * s.zoom - (innerWidth <= 760 ? 30 : 0) };
     this.persistence.schedule();
@@ -382,10 +399,14 @@ export class Controller {
     }
     if (!['light', 'dark', 'grid'].includes(action)) this.state.menu = false;
   }
-  insert(elements: Element[], point?: Point) {
+  insert(elements: Element[], point?: Point, origin?: ClipboardOrigin) {
     if (!elements.length) return;
     const b = sceneBounds(elements), center = this.world(this.width / 2, this.height / 2);
-    const copies = copyElements(elements, point ? { x: point.x - b.x, y: point.y - b.y } : { x: center.x - b.x - b.width / 2, y: center.y - b.y - b.height / 2 });
+    const s = this.state;
+    const samePage = !!s.projectId && origin?.projectId === s.projectId && origin.pageId === s.activePageId;
+    const offset = point ? { x: point.x - b.x, y: point.y - b.y } : { x: center.x - b.x - b.width / 2, y: center.y - b.y - b.height / 2 };
+    const copies = copyElements(elements, offset, [], { destination: s.elements, samePage });
+    if (copies.some(isNumberBlock)) s.projectId ??= uid();
     if (!copies.some(element => element.type === 'frame')) {
       const frameId = this.frameAt(point ?? center);
       if (frameId) for (const element of copies) element.frameId = frameId;
@@ -407,6 +428,12 @@ export class Controller {
         const element = s.elements.find(e => e.id === original.id)!;
         Object.assign(element, snapshot(original));
         for (const key of bindingKeys) if (original[key] === undefined) delete element[key];
+      }
+      if (gesture.kind === 'move' && gesture.duplicate) {
+        const { ids, selection, editingGroup } = gesture.duplicate, copied = new Set(ids);
+        s.elements = s.elements.filter(element => !copied.has(element.id));
+        s.selected = new Set(selection);
+        s.editingGroup = editingGroup;
       }
     } else if (gesture.kind === 'draw') {
       const element = s.elements.find(e => e.id === gesture.id)!;
@@ -442,7 +469,11 @@ export class Controller {
       else if (s.tool === 'freedraw') element.points = [[0, 0], [160, 100]];
       s.elements.push(element); s.selected = new Set([element.id]); if (!s.locked) s.tool = 'selection'; this.commit();
     } else if (group && selected.every(element => selectionGroup(element, s.editingGroup) === group)) this.objects.enterGroup(selected[0].id);
-    else if (s.selected.size === 1 && this.selected()[0].type === 'frame') this.editFrameName(this.selected()[0].id);
-    else if (s.selected.size === 1 && (this.selected()[0].type === 'text' || textContainer(this.selected()[0]))) this.text.edit(p, this.selected()[0]);
+    else if (s.selected.size === 1) {
+      const element = selected[0];
+      if (!element) return;
+      if (element.type === 'frame') this.editFrameName(element.id);
+      else if (element.type === 'text' || textContainer(element)) this.text.edit(p, element);
+    }
   }
 }

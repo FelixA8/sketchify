@@ -71,7 +71,7 @@ test('labels follow dragging, free resizing, keyboard movement, duplication and 
   assert.equal(imported[1].containerId, imported[0].id);
 });
 
-test('keyboard edits shape labels, while the text tool creates separate text and locked borders remain unchanged', () => {
+test('Enter edits shape labels, the text tool creates separate text, and locked shapes resist editing', () => {
   const app = createApp({ savedElements: [shape()] });
   app.click(app.canvas, { clientX: 400, clientY: 280 }); app.key('Enter');
   assert.equal(app.document.activeElement, app.editor); app.input('Keyboard label'); app.key('Enter', { ctrlKey: true });
@@ -80,10 +80,11 @@ test('keyboard edits shape labels, while the text tool creates separate text and
   assert.equal(app.scene().length, 3); assert.equal(app.scene()[1].text, 'Keyboard label'); assert.ok(!app.scene()[2].containerId);
   const locked = createApp({ savedElements: [shape('rectangle', { locked: true })] });
   doubleClick(locked); assert.equal(locked.editor.hidden, true); assert.equal(locked.scene().length, 1);
+  doubleClick(locked, 550, 320); assert.equal(locked.editor.hidden, true); assert.equal(locked.scene().length, 1);
 });
 
 for (const type of ['rectangle', 'ellipse', 'diamond']) for (const backgroundColor of ['transparent', '#ffc9c9']) {
-  test(`T-click creates independent text inside and on the border of a ${backgroundColor === 'transparent' ? 'unfilled' : 'filled'} ${type}`, () => {
+  test(`T-click creates independent text inside and on the border of ${backgroundColor === 'transparent' ? 'an unfilled' : 'a filled'} ${type}`, () => {
     const app = createApp({ savedElements: [shape(type, { backgroundColor })] });
     const original = app.scene()[0];
     for (const y of [320, 240]) {
@@ -101,16 +102,20 @@ for (const type of ['rectangle', 'ellipse', 'diamond']) for (const backgroundCol
     assert.deepEqual(reloaded.scene(), elements.slice(1));
   });
 
-  test(`double-clicking the interior of a ${backgroundColor === 'transparent' ? 'unfilled' : 'filled'} ${type} creates separate text; its border creates a label`, () => {
+  test(`double-clicking the interior of ${backgroundColor === 'transparent' ? 'an unfilled' : 'a filled'} ${type} creates and reopens its label`, () => {
     const app = createApp({ savedElements: [shape(type, { backgroundColor })] });
-    doubleClick(app, 550, 320); app.input('Separate'); app.key('Enter', { ctrlKey: true });
-    let elements = app.scene(); assert.ok(!elements[1].containerId); assert.ok(!elements[0].boundElements?.length);
-    doubleClick(app); app.input('Attached'); app.key('Enter', { ctrlKey: true });
-    elements = app.scene(); assert.equal(elements.length, 3);
-    assert.equal(elements[2].containerId, elements[0].id); centered(elements[0], elements[2]);
-    app.canvas.focus(); app.key('t'); app.click(app.canvas, { clientX: elements[2].x + 10, clientY: elements[2].y + 10 });
-    assert.equal(app.editor.textContent, ''); app.input('Over label'); app.key('Enter', { ctrlKey: true });
-    assert.deepEqual(app.scene().slice(0, 3), elements); assert.ok(!app.scene()[3].containerId);
+    doubleClick(app, 550, 320); app.input('Attached'); app.key('Enter', { ctrlKey: true });
+    const elements = app.scene(); assert.equal(elements.length, 2);
+    assert.equal(elements[1].containerId, elements[0].id); centered(...elements);
+    const y = elements[1].y + elements[1].height + 9;
+    doubleClick(app, 550, y); assert.equal(app.editor.textContent, 'Attached');
+    app.input('Edited'); app.key('Enter', { ctrlKey: true });
+    const edited = app.scene(); assert.equal(edited.length, 2);
+    assert.equal(edited[1].id, elements[1].id); assert.equal(edited[1].text, 'Edited');
+    app.click(app.get('undo-button')); assert.deepEqual(app.scene(), elements);
+    app.click(app.get('redo-button')); assert.deepEqual(app.scene(), edited);
+    const reloaded = createApp({ savedElements: edited });
+    doubleClick(reloaded); assert.equal(reloaded.editor.textContent, 'Edited');
   });
 }
 
@@ -125,17 +130,49 @@ test('rotated shapes keep centered labels and preserve them when resize is cance
 });
 
 for (const type of ['rectangle', 'ellipse', 'diamond']) for (const zoom of [.5, 2]) {
-  test(`rotated filled ${type} distinguishes its interior from its border at zoom ${zoom}`, () => {
+  test(`rotated filled ${type} opens the same label from its center and border at zoom ${zoom}`, () => {
     const pan = { x: 30, y: -20 };
-    const app = createApp({ savedElements: [shape(type, { angle: Math.PI / 4, backgroundColor: '#ffc9c9' })], zoom, pan });
-    const parent = app.scene()[0], center = { x: 550, y: 320 };
+    const app = createApp({ savedElements: [shape(type, { width: 500, height: 260, angle: Math.PI / 4, backgroundColor: '#ffc9c9' })], zoom, pan });
+    const parent = app.scene()[0], center = { x: parent.x + parent.width / 2, y: parent.y + parent.height / 2 };
     doubleClick(app, center.x * zoom + pan.x, center.y * zoom + pan.y);
-    app.input('Separate'); app.key('Enter', { ctrlKey: true });
-    assert.ok(!app.scene()[1].containerId);
+    app.input('Attached'); app.key('Enter', { ctrlKey: true });
+    const elements = app.scene(); assert.equal(elements.length, 2);
+    assert.equal(elements[1].containerId, parent.id); centered(...elements);
     const border = rotatePoint({ x: center.x, y: parent.y + 6 / zoom }, center, parent.angle);
     doubleClick(app, border.x * zoom + pan.x, border.y * zoom + pan.y);
+    assert.equal(app.editor.textContent, 'Attached'); app.key('Escape');
+    assert.deepEqual(app.scene(), elements);
+  });
+}
+
+for (const [type, width, height] of [['rectangle', 501, 200], ['ellipse', 240, 501], ['diamond', 640, 540]]) {
+  test(`oversized ${type} opens its label at the border and creates separate text at the center`, () => {
+    const zoom = .5, angle = Math.PI / 4, x = 300, y = 150;
+    const app = createApp({ savedElements: [shape(type, { x, y, width, height, angle })], zoom });
+    const center = { x: x + width / 2, y: y + height / 2 };
+    const original = app.scene();
+    doubleClick(app, center.x * zoom, center.y * zoom);
+    assert.equal(app.document.activeElement, app.editor); assert.equal(app.editor.textContent, '');
+    app.input('Independent'); app.key('Enter', { ctrlKey: true });
+    const independent = app.scene(); assert.equal(independent.length, 2);
+    assert.deepEqual(independent[0], original[0]); assert.equal(independent[1].type, 'text');
+    assert.ok(!independent[1].containerId); assert.equal(independent[1].x, center.x);
+    app.click(app.get('undo-button')); assert.deepEqual(app.scene(), original);
+
+    const border = rotatePoint({ x: center.x, y }, center, angle);
+    doubleClick(app, border.x * zoom, border.y * zoom);
     app.input('Attached'); app.key('Enter', { ctrlKey: true });
-    const elements = app.scene(); assert.equal(elements[2].containerId, parent.id); centered(elements[0], elements[2]);
+    const labeled = app.scene(); assert.equal(labeled.length, 2);
+    assert.equal(labeled[1].containerId, labeled[0].id); centered(...labeled);
+    doubleClick(app, center.x * zoom, center.y * zoom);
+    assert.equal(app.editor.textContent, '');
+    app.input('Overlay'); app.key('Enter', { ctrlKey: true });
+    const overlay = app.scene(); assert.equal(overlay.length, 3);
+    assert.deepEqual(overlay.slice(0, 2), labeled); assert.ok(!overlay[2].containerId);
+    app.click(app.get('undo-button')); assert.deepEqual(app.scene(), labeled);
+    app.click(app.get('redo-button')); assert.deepEqual(app.scene(), overlay);
+    doubleClick(app, border.x * zoom, border.y * zoom);
+    assert.equal(app.editor.textContent, 'Attached');
   });
 }
 

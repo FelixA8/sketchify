@@ -1,17 +1,20 @@
 import { bounds, hitTest, resizeElement, resizeLocalElement, sceneBounds, unrotatedBounds, rotatePoint, normalizeAngle, pointInElementBounds } from '../scene';
 import { linkAt } from '../text';
 import type { Controller } from './controller';
-import type { Point } from '../types';
+import type { Element, Point } from '../types';
 import { pickHandle, selectionGeometry } from './canvas';
-import { snapshot } from './store';
+import { snapshot, type Gesture } from './store';
 import { expandGroups } from './groups';
 import { boundLabel, textContainer } from '../bound-text';
 import { arrowType, bindEndpoint, connectorPoints, isConnector, moveConnectorEndpoint, moveElbowSegment, setConnectorPoints, setConnectorRoute, snapEndpoint } from '../connectors';
+import { isNumberBlock } from '../formulas';
 import { NOTE_MIN_SIZE } from '../notes';
 const resizeDirections = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
+const maxShapeInteriorTextEditSize = 500;
 
 export function mountGestures(a: Controller) {
-  const pick = (p: Point) => [...a.interactive()].reverse().find(e => hitTest(e, p, 7 / a.state.zoom));
+  const pick = (p: Point, elements = a.interactive()) => [...elements].reverse().find(element =>
+    hitTest(element, p, 7 / a.state.zoom) || isNumberBlock(element) && pointInElementBounds(element, p));
   const textTarget = (p: Point) => [...a.visible()].reverse().find(element => hitTest(textContainer(element) ? { ...element, backgroundColor: '#ffffff' } : element, p, 7 / a.state.zoom));
   const followers = () => snapshot(a.state.elements.filter(element => isConnector(element) && (element.startBinding || element.endBinding)));
   const resizeOriginals = () => {
@@ -19,6 +22,25 @@ export function mountGestures(a: Controller) {
     return snapshot(elements.filter(element => !boundLabel(element) || !elements.some(parent => parent.id === element.containerId)));
   };
   let lastPointer: PointerEvent | null = null;
+  let namePress: { id: string; start: Point; down: PointerEvent } | undefined;
+  function startMove(element: Element, start: Point, event: PointerEvent) {
+    const s = a.state;
+    const beforeCopy = event.altKey ? { selection: new Set(s.selected), editingGroup: s.editingGroup } : undefined;
+    if (event.shiftKey || !s.selected.has(element.id)) a.objects.select(element.id, event.shiftKey);
+    let duplicate: Extract<Gesture, { kind: 'move' }>['duplicate'];
+    if (beforeCopy) {
+      const copies = a.objects.copies({ x: 0, y: 0 });
+      if (copies.length) {
+        duplicate = { ...beforeCopy, ids: copies.map(copy => copy.id) };
+        s.elements.push(...copies);
+        s.selected = new Set(duplicate.ids);
+      }
+    }
+    const originals = snapshot(a.objects.editable());
+    const { x, y } = sceneBounds(originals);
+    s.gesture = { kind: 'move', start, anchor: { x, y }, originals, followers: followers(), duplicate };
+    if (innerWidth > 760) s.panel = true;
+  }
   function showSnapHint(snapped: ReturnType<typeof snapEndpoint>) {
     a.state.connectorHint = snapped?.hint ? snapped.point : null;
   }
@@ -27,11 +49,27 @@ export function mountGestures(a: Controller) {
     showSnapHint(snapped);
     return snapped;
   }
+  a.listen(a.root, 'pointerdown', event => {
+    const label = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-drag-shape]');
+    if (!label || event.button !== 0 || !event.isPrimary || a.state.gesture) return;
+    namePress = { id: label.dataset.dragShape!, start: a.point(event), down: event };
+    label.setPointerCapture(event.pointerId);
+  });
+  a.listen(document, 'lostpointercapture', event => {
+    if (namePress && namePress.down.pointerId === event.pointerId) namePress = undefined;
+  });
+  a.listen(window, 'blur', () => { namePress = undefined; });
   a.listen(a.canvas, 'pointerdown', event => {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (namePress || event.button !== 0 && event.button !== 1) return;
     lastPointer = event;
-    a.text.finish(); const s = a.state; s.menu = false; s.connectorHint = null;
-    const p = a.point(event), clicked = pick(p);
+    const s = a.state, p = a.point(event);
+    if (event.button === 0 && !s.space && s.editing?.formula) {
+      const hit = textTarget(p);
+      const source = hit && a.numbers.sourceAt(hit);
+      if (source) { event.preventDefault(); a.numbers.pick(source); return; }
+    }
+    a.text.finish(); s.menu = false; s.connectorHint = null;
+    const clicked = pick(p);
     if ((event.ctrlKey || event.metaKey) && clicked?.link) {
       event.preventDefault(); window.open(clicked.link, '_blank', 'noopener,noreferrer'); return;
     }
@@ -41,7 +79,7 @@ export function mountGestures(a: Controller) {
     if (s.tool === 'text' && !s.space && event.button === 0) {
       event.preventDefault();
       const note = clicked?.type === 'stickynote' ? clicked : clicked?.containerId ? s.elements.find(element => element.id === clicked.containerId && element.type === 'stickynote') : undefined;
-      a.text.edit(a.snap(p), note);
+      a.text.edit(a.snap(p, event.ctrlKey || event.metaKey), note);
       return;
     }
     a.canvas.focus({ preventScroll: true }); a.canvas.setPointerCapture(event.pointerId);
@@ -75,11 +113,8 @@ export function mountGestures(a: Controller) {
         const selected = a.selected(), box = sceneBounds(selected);
         if (selected.length === 1 ? selected[0].type !== 'arrow' && pointInElementBounds(selected[0], p) : p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height) element = selected[0];
       }
-      if (element) {
-        if (event.shiftKey || !s.selected.has(element.id)) a.objects.select(element.id, event.shiftKey);
-        if (event.altKey) { const copies = a.objects.copies({ x: 0, y: 0 }); s.elements.push(...copies); s.selected = new Set(copies.map(e => e.id)); }
-        s.gesture = { kind: 'move', start: p, originals: snapshot(a.objects.editable()), followers: followers() }; if (innerWidth > 760) s.panel = true;
-      } else {
+      if (element) startMove(element, p, event);
+      else {
         if (s.editingGroup) {
           const box = sceneBounds(s.elements.filter(element => element.groupIds.includes(s.editingGroup!)));
           if (p.x < box.x || p.x > box.x + box.width || p.y < box.y || p.y > box.y + box.height) s.editingGroup = null;
@@ -87,7 +122,8 @@ export function mountGestures(a: Controller) {
         const initial = event.shiftKey ? new Set(s.selected) : new Set<string>(); s.selected = initial; s.gesture = { kind: 'marquee', start: p, current: p, initial };
       }
     } else {
-      const start = a.snap(p), element = a.createDrawingElement(s.tool, start);
+      if (s.tool === 'stickynote' && event.pointerType === 'touch') event.preventDefault();
+      const start = a.snap(p, s.tool === 'freedraw' || event.ctrlKey || event.metaKey), element = a.createDrawingElement(s.tool, start);
       if (['line', 'arrow', 'freedraw'].includes(s.tool)) element.points = [[0, 0], [0, 0]];
       if (isConnector(element) && s.preferences.arrowBinding) {
         const snapped = snapWithHint(p);
@@ -96,7 +132,7 @@ export function mountGestures(a: Controller) {
       s.elements.push(element); s.gesture = { kind: 'draw', start, id: element.id }; s.selected.clear();
     }
   });
-  function updatePointer(event: PointerEvent, shiftKey = event.shiftKey) {
+  function updatePointer(event: PointerEvent, shiftKey = event.shiftKey, bypassGrid = event.ctrlKey || event.metaKey) {
     const s = a.state, gesture = s.gesture, p = a.point(event);
     if (!gesture) {
       if (['arrow', 'line'].includes(s.tool) && !s.space) snapWithHint(p);
@@ -116,7 +152,7 @@ export function mountGestures(a: Controller) {
     }
     if (gesture.kind === 'pan') s.pan = { x: gesture.pan.x + event.clientX - gesture.start.x, y: gesture.pan.y + event.clientY - gesture.start.y };
     else if (gesture.kind === 'draw') {
-      const element = s.elements.find(e => e.id === gesture.id)!, end = a.snap(p);
+      const element = s.elements.find(e => e.id === gesture.id)!, end = a.snap(p, bypassGrid || element.type === 'freedraw');
       let dx = end.x - gesture.start.x, dy = end.y - gesture.start.y;
       if (element.type === 'stickynote' ? !shiftKey : shiftKey) {
         if (['line', 'arrow'].includes(element.type)) { const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4, length = Math.hypot(dx, dy); dx = Math.cos(angle) * length; dy = Math.sin(angle) * length; }
@@ -134,7 +170,7 @@ export function mountGestures(a: Controller) {
     } else if (gesture.kind === 'endpoint') {
       const original = gesture.originals[0], element = s.elements.find(element => element.id === original.id)!;
       Object.assign(element, snapshot(original));
-      let end = a.snap(p);
+      let end = a.snap(p, bypassGrid);
       if (shiftKey) {
         const points = connectorPoints(original), fixed = points[gesture.end === 'startBinding' ? points.length - 1 : 0];
         const angle = Math.round(Math.atan2(end.y - fixed.y, end.x - fixed.x) / (Math.PI / 4)) * Math.PI / 4, length = Math.hypot(end.x - fixed.x, end.y - fixed.y);
@@ -150,7 +186,7 @@ export function mountGestures(a: Controller) {
       const { original } = gesture, element = s.elements.find(element => element.id === original.id)!;
       const dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
       if (element.points.length === 2 && Math.hypot(dx, dy) < 4 / s.zoom) return;
-      const bend = a.snap({ x: gesture.anchor.x + dx, y: gesture.anchor.y + dy });
+      const bend = a.snap({ x: gesture.anchor.x + dx, y: gesture.anchor.y + dy }, bypassGrid);
       if (arrowType(original) === 'right-angle') {
         const points = moveElbowSegment(original, gesture.index, gesture.anchor, bend);
         if (points) {
@@ -169,8 +205,15 @@ export function mountGestures(a: Controller) {
       setConnectorPoints(element, points);
     } else if (gesture.kind === 'move') {
       let dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
-      if (s.grid) { dx = Math.round(dx / 20) * 20; dy = Math.round(dy / 20) * 20; }
-      if (shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      const horizontal = Math.abs(dx) > Math.abs(dy);
+      if (s.grid && !bypassGrid) {
+        if (Math.hypot(dx, dy) * s.zoom < 3) dx = dy = 0;
+        else {
+          const { x, y } = gesture.anchor, target = a.snap({ x: x + dx, y: y + dy });
+          dx = target.x - x; dy = target.y - y;
+        }
+      }
+      if (shiftKey) { if (horizontal) dy = 0; else dx = 0; }
       for (const original of gesture.originals) {
         const element = s.elements.find(e => e.id === original.id)!;
         Object.assign(element, snapshot(original), { x: original.x + dx, y: original.y + dy });
@@ -188,7 +231,7 @@ export function mountGestures(a: Controller) {
       }
     } else if (gesture.kind === 'resize') {
       const { box, sideAnchor, start, handle } = gesture;
-      const pointer = a.snap(sideAnchor ? { x: sideAnchor.x + p.x - start.x, y: sideAnchor.y + p.y - start.y } : p);
+      const pointer = a.snap(sideAnchor ? { x: sideAnchor.x + p.x - start.x, y: sideAnchor.y + p.y - start.y } : p, bypassGrid);
       const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const end = rotatePoint(pointer, center, -gesture.angle); let x1 = box.x, y1 = box.y, x2 = box.x + box.width, y2 = box.y + box.height;
       if (gesture.originals.length === 1 && gesture.originals[0].type === 'stickynote') {
@@ -292,28 +335,55 @@ export function mountGestures(a: Controller) {
     if (gesture.kind === 'move' || gesture.kind === 'resize' || gesture.kind === 'rotate') a.rebindConnectors(gesture.originals);
     a.syncGeometry();
   }
-  a.listen(a.canvas, 'pointermove', event => { lastPointer = event; updatePointer(event); updateGeometry(); });
+  a.listen(a.root, 'pointermove', event => {
+    if (namePress && namePress.down.pointerId === event.pointerId) {
+      const { id, start, down } = namePress;
+      if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 4) return;
+      namePress = undefined;
+      const s = a.state, element = a.interactive().find(element => element.id === id);
+      if (!element || s.gesture || s.tool !== 'selection' || s.space || s.editing?.formula) return;
+      a.canvas.setPointerCapture(event.pointerId);
+      a.canvas.focus({ preventScroll: true });
+      if (a.selected().some(element => a.isLocked(element))) s.selected.clear();
+      startMove(element, start, down);
+      s.cursor = 'move';
+    } else if (event.target !== a.canvas) return;
+    lastPointer = event;
+    updatePointer(event);
+    updateGeometry();
+  });
   a.listen(a.canvas, 'pointerleave', () => { if (!a.state.gesture) { a.state.connectorHint = null; lastPointer = null; } });
   for (const type of ['keydown', 'keyup'] as const) a.listen(document, type, event => {
-    if (event.key !== 'Shift' || event.repeat || !lastPointer) return;
+    if (event.repeat || !lastPointer) return;
+    const shift = event.key === 'Shift';
+    if (!shift && (!a.state.grid || !['Control', 'Meta'].includes(event.key) || lastPointer.type !== 'pointermove')) return;
     const gesture = a.state.gesture;
-    if (gesture?.kind === 'endpoint' || gesture?.kind === 'move' || gesture?.kind === 'resize' || gesture?.kind === 'rotate' || gesture?.kind === 'draw' && a.state.elements.find(e => e.id === gesture.id)?.type !== 'freedraw') {
-      updatePointer(lastPointer, type === 'keydown' || event.shiftKey);
+    if (gesture?.kind === 'endpoint' || gesture?.kind === 'bend' || gesture?.kind === 'move' || gesture?.kind === 'resize' || shift && gesture?.kind === 'rotate' || gesture?.kind === 'draw' && a.state.elements.find(e => e.id === gesture.id)?.type !== 'freedraw') {
+      updatePointer(lastPointer, shift && type === 'keydown' || event.shiftKey, event.ctrlKey || event.metaKey);
       updateGeometry();
     }
   });
-  a.listen(a.canvas, 'pointerup', () => { a.finishGesture(); lastPointer = null; }); a.listen(a.canvas, 'pointercancel', () => { a.finishGesture(true); lastPointer = null; });
+  for (const type of ['pointerup', 'pointercancel'] as const) a.listen(a.root, type, event => {
+    if (namePress && namePress.down.pointerId === event.pointerId) namePress = undefined;
+    if (event.target !== a.canvas) return;
+    a.finishGesture(type === 'pointercancel');
+    lastPointer = null;
+  });
   a.listen(a.canvas, 'contextmenu', event => {
-    event.preventDefault(); a.objects.openMenu(event.clientX, event.clientY, a.point(event));
+    event.preventDefault(); if (a.state.editing?.formula) return; a.objects.openMenu(event.clientX, event.clientY, a.point(event));
   });
   a.listen(a.canvas, 'dblclick', event => {
-    if (!['selection', 'text'].includes(a.state.tool)) return;
+    if (a.state.editing?.formula || !['selection', 'text'].includes(a.state.tool)) return;
     const p = a.point(event), target = a.state.tool === 'selection' ? textTarget(p) : undefined;
     const member = target && boundLabel(target) ? a.state.elements.find(element => element.id === target.containerId) ?? target : target;
     if (member && !a.isLocked(member) && a.objects.enterGroup(member.id)) { event.preventDefault(); return; }
     if (target && target.type !== 'text' && !textContainer(target)) return;
-    const element = target && target.type !== 'stickynote' && textContainer(target) && !hitTest({ ...target, backgroundColor: 'transparent' }, p, 7 / a.state.zoom) ? undefined : target;
-    event.preventDefault(); a.text.edit(p, element);
+    event.preventDefault();
+    if (member && member.type !== 'stickynote' && textContainer(member)) {
+      const { width, height } = unrotatedBounds(member);
+      if (Math.max(width, height) > maxShapeInteriorTextEditSize && !hitTest({ ...member, backgroundColor: 'transparent' }, p, 7 / a.state.zoom)) return a.text.edit(p);
+    }
+    a.text.edit(p, target);
   });
   a.listen(a.canvas, 'wheel', event => {
     event.preventDefault(); a.cancelLayerNavigation(); a.text.finish(); a.state.contextMenu = null;
