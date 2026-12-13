@@ -8,6 +8,9 @@ import { FileActions } from './files';
 import { mountGestures } from './gestures';
 import { mountKeyboard } from './keyboard';
 import { copyElements, ObjectActions, selectionWithChildren } from './object-actions';
+import { rewriteReferences } from '../formula-text';
+import { usesOtherPages } from '../formulas';
+import { workbook, type ReferencePatch } from './project';
 import { ImageActions } from './image-actions';
 import { fitBoundLabels, textContainer } from '../bound-text';
 import { bindEndpoint, bindingKeys, connectorPoints, isConnector, setArrowType, setConnectorRoute, syncConnectors } from '../connectors';
@@ -18,11 +21,14 @@ import { layerModel, visibleElements } from './layers';
 import { NOTE_MIN_SIZE, NOTE_SIZE } from '../notes';
 import { isNumberBlock } from '../formulas';
 import { NumberSession } from './number-session';
+import { TableSession } from './table-session';
+import { isTable } from '../table';
 import { snapToGrid } from '../grid';
 import { findTemplate } from '../templates';
 export class Controller {
   readonly text: TextSession;
   readonly numbers: NumberSession;
+  readonly tables: TableSession;
   readonly files: FileActions;
   readonly objects: ObjectActions;
   readonly images: ImageActions;
@@ -37,8 +43,10 @@ export class Controller {
     this.persistence = createPersistence(store, (message, error) => this.toast(message, error));
     this.text = new TextSession(this); this.files = new FileActions(this); this.objects = new ObjectActions(this);
     this.images = new ImageActions(this);
-    this.workspace = new WorkspaceActions(this); this.numbers = new NumberSession(this);
+    this.workspace = new WorkspaceActions(this); this.numbers = new NumberSession(this); this.tables = new TableSession(this);
   }
+  /** Reference changes on other pages, recorded with the next history entry. */
+  linked: ReferencePatch[] = [];
   get state() { return this.store.state; }
   get canvas() { return this.get<HTMLCanvasElement>('canvas'); }
   get ctx() { return this.canvas.getContext('2d')!; }
@@ -54,7 +62,7 @@ export class Controller {
     let error = '';
     try { error = loadStorage(this.store, localStorage); }
     catch { error = 'Saved data could not be read. You can open an exported .excalidraw file from the menu.'; }
-    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); });
+    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); this.refreshDependents(); });
     this.store.resetHistory();
     mountGestures(this); mountKeyboard(this); this.text.mount(); this.files.mount();
     this.listen(this.get('properties'), 'input', event => {
@@ -64,11 +72,12 @@ export class Controller {
     });
     this.listen(this.get('properties'), 'change', event => {
       const input = event.target as HTMLInputElement;
-      if (input.dataset.color) this.applyStyle(input.dataset.color as 'strokeColor' | 'backgroundColor', input.value);
+      if (input.dataset.color === 'textColor') { const table = this.tableTarget(); if (table) this.tables.setTextColor(table, input.value); }
+      else if (input.dataset.color) this.applyStyle(input.dataset.color as 'strokeColor' | 'backgroundColor', input.value);
       if (input.id === 'opacity') this.applyStyle('opacity', Number(input.value));
       if (input.id === 'corner-rounding') this.applyStyle('roundness', { type: 3, value: Number(input.value) });
     });
-    this.listen(window, 'blur', () => { this.state.space = false; this.finishGesture(); this.state.contextMenu = null; });
+    this.listen(window, 'blur', () => { this.state.space = false; this.finishGesture(this.state.gesture?.kind === 'draw-table'); this.state.contextMenu = null; this.state.tableMenu = null; });
     this.listen(window, 'resize', () => { this.cancelLayerNavigation(); this.state.contextMenu = null; });
     this.listen(window, 'hashchange', () => this.objects.followObjectLink());
     this.run(() => this.objects.followObjectLink());
@@ -79,6 +88,7 @@ export class Controller {
       if (!target.closest('#canvas, #text-editor, #formula-suggestions, [data-formula-reference], #properties, #text-formatting, #style-toggle')) this.text.finish();
       if (!target.closest('#menu, #menu-button')) this.state.menu = false;
       if (!target.closest('#object-context-menu')) this.state.contextMenu = null;
+      if (!target.closest('.table-control, .table-menu')) this.state.tableMenu = null;
     });
     if (error) this.toast(error, true); else this.persistence.schedule();
     for (const family of [HANDWRITING_FONT, EXCALIFONT]) if (document.fonts && !document.fonts.check(`32px ${family}`, 'Aa Ą Я Ω ∑ Ѣ \u0301')) {
@@ -112,6 +122,21 @@ export class Controller {
   }
   syncGeometry() { fitBoundLabels(this.state.elements, this.ctx, this.state.grid ? 'grown' : undefined); syncConnectors(this.state.elements); }
   refreshSceneGeometry() { this.numbers.refresh(); this.syncGeometry(); }
+  /** Rewrites reference text on every page that names another, after a page or its contents are renamed. */
+  respellPages(local = true) {
+    const s = this.state;
+    // `local` also respells a page whose formulas stay on it, as after renaming one of its tables.
+    if (local || usesOtherPages(s.elements, s.activePageId)) rewriteReferences(s.elements, workbook(s));
+    for (const page of s.pages) if (page.id !== s.activePageId && usesOtherPages(page.elements, page.id)) rewriteReferences(page.elements, workbook(s, page.id));
+  }
+  /** Recalculates the other pages that read across pages, so exports and shares hold current values. */
+  refreshDependents() {
+    const s = this.state;
+    for (const page of s.pages) {
+      if (page.id === s.activePageId || !usesOtherPages(page.elements, page.id) || !this.numbers.refresh(page.elements, page.id)) continue;
+      fitBoundLabels(page.elements, this.ctx, s.grid ? 'grown' : undefined); syncConnectors(page.elements);
+    }
+  }
   private remeasureScene() {
     for (const element of this.state.elements) if (element.type === 'text') this.measure(element);
     this.refreshSceneGeometry();
@@ -121,7 +146,7 @@ export class Controller {
     this.fontRefreshPending = false;
     this.remeasureScene(); this.text.refreshFontMetrics(); this.persistence.schedule();
   }
-  commit() { this.cancelLayerNavigation(); this.refreshSceneGeometry(); this.store.commit(); this.persistence.schedule(); }
+  commit() { this.cancelLayerNavigation(); this.refreshSceneGeometry(); this.refreshDependents(); this.store.commit(this.linked.splice(0)); this.persistence.schedule(); }
   rebindConnectors(originals: Element[]) {
     const ids = new Set(originals.map(element => element.id));
     for (const original of originals) {
@@ -157,6 +182,11 @@ export class Controller {
   }
   createDrawingElement(tool: Tool, point: Point, anchor = point) {
     if (tool === 'frame') return { ...createElement(tool, point.x, point.y, { roughness: 0, strokeWidth: 1, strokeColor: '#73737d' }), name: 'Frame' };
+    if (tool === 'table') {
+      const table = this.tables.create(point), frameId = this.frameAt(anchor);
+      if (frameId) table.frameId = frameId;
+      return table;
+    }
     const element = createElement(tool, point.x, point.y, snapshot(tool === 'stickynote' ? this.state.noteStyle : this.state.style));
     if (tool === 'arrow' && this.state.arrowType !== 'straight') setArrowType(element, this.state.arrowType);
     const frameId = this.frameAt(anchor);
@@ -166,26 +196,18 @@ export class Controller {
   measure(element: Element) { measureText(element, this.ctx); }
   editFrameName(id: string) {
     const shape = this.state.elements.find(element => element.id === id);
-    if (!shape || !['frame', 'rectangle'].includes(shape.type) || this.isLocked(shape)) return;
+    if (shape?.type !== 'frame' || this.isLocked(shape)) return;
     this.text.finish(); this.finishFrameName();
     this.objects.select(id); this.state.frameEditing = id;
     this.state.menu = false; this.state.contextMenu = null;
   }
-  finishFrameName(cancel = false, keepInvalid = false) {
+  finishFrameName(cancel = false) {
     const s = this.state, id = s.frameEditing;
     if (!id) return;
     const field = this.get<HTMLInputElement>('frame-name'), name = field?.value.trim() ?? '';
     const shape = s.elements.find(element => element.id === id);
-    if (!cancel && field && shape && !this.isLocked(shape)) {
-      if (shape.type === 'rectangle' && name) {
-        const error = this.numbers.rename(shape, name);
-        if (error) {
-          this.toast(error, true);
-          if (keepInvalid) { field.setAttribute('aria-invalid', 'true'); field.focus({ preventScroll: true }); return false; }
-        }
-      } else if (shape.type === 'frame' && (name || 'Frame') !== (shape.name || 'Frame')) {
-        shape.name = name || 'Frame'; this.commit();
-      }
+    if (!cancel && field && shape?.type === 'frame' && !this.isLocked(shape) && (name || 'Frame') !== (shape.name || 'Frame')) {
+      shape.name = name || 'Frame'; this.commit();
     }
     s.frameEditing = null;
   }
@@ -202,6 +224,13 @@ export class Controller {
     const note = s.editing?.container?.type === 'stickynote' || s.tool === 'stickynote' || targets.length > 0 && targets.every(element => element.type === 'stickynote' || element.type === 'text' && s.elements.some(parent => parent.id === element.containerId && parent.type === 'stickynote'));
     if (note && property === 'backgroundColor' && value === 'transparent') return;
     (note ? s.noteStyle : s.style)[property] = value;
+    const table = this.tableTarget();
+    if (table && !(s.editing && property !== 'backgroundColor')) {
+      this.tables.applyStyle(table, property, value);
+      if (s.editing) { this.text.resize(); if (final) this.get('text-editor').focus({ preventScroll: true }); }
+      else if (final) this.commit(); else this.syncGeometry();
+      return;
+    }
     if (s.editing) {
       if (note && s.editing.container) Object.assign(s.editing.container, { [property]: snapshot(value) });
       if (!note || property !== 'backgroundColor') Object.assign(s.editing.element, { [property]: value }, note && property === 'fontSize' ? { baseFontSize: value } : {});
@@ -215,6 +244,13 @@ export class Controller {
       Object.assign(element, { [property]: snapshot(value) }); if (element.type === 'text') this.measure(element);
     }
     if (final) this.commit(); else this.syncGeometry();
+  }
+  /** The table being styled: the one holding the edited cell, or a single selected table. */
+  tableTarget() {
+    const s = this.state;
+    if (s.editing) return s.editing.container && this.tables.table(s.editing.container.id);
+    const tables = this.selected().filter(isTable);
+    return tables.length === 1 && this.selected().every(element => element === tables[0] || element.containerId === tables[0].id) ? tables[0] : undefined;
   }
   duplicate() {
     const copies = this.objects.copies({ x: 20, y: 20 });
@@ -234,7 +270,14 @@ export class Controller {
     this.commit();
   }
   setTextAlignment<K extends 'textAlign' | 'verticalAlign'>(property: K, value: NonNullable<Element[K]>) {
-    const s = this.state;
+    const s = this.state, table = this.tableTarget();
+    if (table) {
+      if (s.editing) {
+        s.editing.element[property] = value;
+        this.text.resize(); this.get('text-editor').focus({ preventScroll: true });
+      } else { this.tables.setAlignment(table, property, value as string); this.commit(); }
+      return;
+    }
     if (s.editing) {
       const element = s.editing.element;
       if (element.containerId && !['rectangle', 'stickynote'].includes(s.editing.container?.type ?? '') || property === 'verticalAlign' && !element.containerId) return;
@@ -280,7 +323,7 @@ export class Controller {
     if (final) this.commit();
   }
   removeSelected() { this.removeElements(new Set(this.objects.editable().map(element => element.id))); }
-  history(direction: 'undo' | 'redo') { this.cancelLayerNavigation(); this.text.finish(); this.state.contextMenu = null; this.store.travel(direction); this.remeasureScene(); this.persistence.schedule(); }
+  history(direction: 'undo' | 'redo') { this.cancelLayerNavigation(); this.text.finish(); this.state.contextMenu = null; this.store.travel(direction); this.respellPages(false); this.remeasureScene(); this.refreshDependents(); this.persistence.schedule(); }
   theme(theme: State['theme']) { this.state.theme = theme; this.persistence.schedule(); }
   togglePreference(key: Preference | 'grid') {
     this.state.connectorHint = null;
@@ -392,6 +435,7 @@ export class Controller {
   }
   closeDialog() {
     this.state.dialog = null;
+    this.state.componentNaming = null;
     const dialog = this.get<HTMLDialogElement>('dialog');
     if (dialog.open) dialog.close();
     this.returnFocus?.focus();
@@ -417,9 +461,10 @@ export class Controller {
     if (!elements.length) return;
     const b = sceneBounds(elements), center = this.world(this.width / 2, this.height / 2);
     const s = this.state;
-    const samePage = !!s.projectId && origin?.projectId === s.projectId && origin.pageId === s.activePageId;
+    const sameProject = !!s.projectId && origin?.projectId === s.projectId;
+    const samePage = sameProject && origin.pageId === s.activePageId;
     const offset = point ? { x: point.x - b.x, y: point.y - b.y } : { x: center.x - b.x - b.width / 2, y: center.y - b.y - b.height / 2 };
-    const copies = copyElements(elements, offset, [], { destination: s.elements, samePage });
+    const copies = copyElements(elements, offset, [], { destination: s.elements, samePage, from: sameProject ? origin.pageId : undefined, to: s.activePageId });
     if (copies.some(isNumberBlock)) s.projectId ??= uid();
     if (!copies.some(element => element.type === 'frame')) {
       const frameId = this.frameAt(point ?? center);
@@ -433,6 +478,7 @@ export class Controller {
     const s = this.state, gesture = s.gesture; s.connectorHint = null; if (!gesture) return; s.gesture = null; s.cursor = null;
     if (cancel) {
       if (gesture.kind === 'draw') s.elements = s.elements.filter(e => e.id !== gesture.id);
+      else if (gesture.kind === 'track') Object.assign(s.elements.find(element => element.id === gesture.original.id)!, snapshot(gesture.original));
       else if (gesture.kind === 'erase') s.elements = snapshot(gesture.snapshot);
       else if (gesture.kind === 'bend') {
         const { original } = gesture, index = s.elements.findIndex(element => element.id === original.id);
@@ -449,6 +495,9 @@ export class Controller {
         s.selected = new Set(selection);
         s.editingGroup = editingGroup;
       }
+    } else if (gesture.kind === 'draw-table') {
+      s.elements.push(gesture.table);
+      if (!s.locked) { s.tool = 'selection'; s.selected = new Set([gesture.table.id]); }
     } else if (gesture.kind === 'draw') {
       const element = s.elements.find(e => e.id === gesture.id)!;
       const b = sceneBounds([element]);
@@ -466,8 +515,12 @@ export class Controller {
       }
     }
     if (cancel) this.syncGeometry();
+    else if (gesture.kind === 'move' && gesture.cell && s.selected.size === 1) {
+      const table = this.tables.table([...s.selected][0]);
+      if (table) this.tables.select(table, gesture.cell);
+    }
     this.refreshFonts();
-    if (!cancel && !['pan', 'marquee'].includes(gesture.kind)) this.commit(); else this.persistence.schedule();
+    if (!cancel && !['pan', 'marquee', 'cells', 'formula-cells'].includes(gesture.kind)) this.commit(); else this.persistence.schedule();
   }
   keyboardInsert() {
     const s = this.state, p = this.world(this.width / 2, this.height / 2), selected = this.selected();
@@ -476,6 +529,11 @@ export class Controller {
     else if (s.tool === 'stickynote') {
       const note = this.createDrawingElement('stickynote', { x: p.x - NOTE_SIZE / 2, y: p.y - NOTE_SIZE / 2 }, p);
       s.elements.push(note); this.text.edit(p, note); this.commit();
+    }
+    else if (s.tool === 'table') {
+      const table = this.createDrawingElement('table', p);
+      table.x -= table.width / 2; table.y -= table.height / 2;
+      s.elements.push(table); s.selected = new Set([table.id]); if (!s.locked) s.tool = 'selection'; this.commit();
     }
     else if (!['selection', 'hand', 'eraser'].includes(s.tool)) {
       const element = { ...this.createDrawingElement(s.tool, { x: p.x - 80, y: p.y - 50 }, p), width: 160, height: 100 };
@@ -487,6 +545,7 @@ export class Controller {
       const element = selected[0];
       if (!element) return;
       if (element.type === 'frame') this.editFrameName(element.id);
+      else if (isTable(element)) { this.tables.select(element, { row: 0, column: 0 }); this.canvas.focus(); }
       else if (element.type === 'text' || textContainer(element)) this.text.edit(p, element);
     }
   }

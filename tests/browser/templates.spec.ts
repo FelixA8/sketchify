@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { seedStorage } from './storage';
+import { seedStorage, waitForInitialSave } from './storage';
 
 interface Saved { id: string; type: string; x: number; y: number; width: number; height: number; text: string; containerId?: string | null; numberBlock?: { name: string } }
 
@@ -51,6 +51,8 @@ async function drag(page: Page, card: string, column: string, down: number) {
 test('existing work stays, and refresh does not add another copy', async ({ page }) => {
   await seedStorage(page, { elements: [{ id: 'mine', type: 'rectangle', x: 100, y: 100, width: 120, height: 80, seed: 1 }], local: {} });
   await page.goto('/app');
+  // The seeded scene is saved in the project format after a short debounce.
+  await waitForInitialSave(page);
   const before = (await project(page)).project.pages[0];
   await use(page, 'Visual Monthly Budget');
   let saved = (await project(page)).project;

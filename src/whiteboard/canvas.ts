@@ -11,6 +11,8 @@ import { selectionGroup } from './groups';
 import { layerModel, visibleElements } from './layers';
 import { noteDate } from '../notes';
 import { GRID_MAJOR_INTERVAL, GRID_SIZE } from '../grid';
+import { cellRange, indexOfKey, isTable, parseCellId, rangeBox, type CellRange, type Table } from '../table';
+import { activeCells } from './table-session';
 type SelectionHandle = Point & { key: string; pointIndex?: number };
 
 export const selectedElements = (state: State) => visibleElements(state.elements, state.layers).filter(e => state.selected.has(e.id));
@@ -72,7 +74,8 @@ export function selectionHandles(state: State): SelectionHandle[] {
   }
   const { box: b, angle } = selectionGeometry(state), center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   const primary = selected.filter(element => !element.containerId || !state.selected.has(element.containerId));
-  const handles = [...handleLocations(b, selected.length === 1 && selected[0].type === 'text', primary.length === 1 && primary[0].type === 'stickynote'), { key: 'rotate', x: center.x, y: b.y - 32 / state.zoom }].map(handle => ({ ...handle, ...rotatePoint(handle, center, angle) }));
+  const handles = [...handleLocations(b, selected.length === 1 && selected[0].type === 'text', primary.length === 1 && primary[0].type === 'stickynote'), // Below a table, so it does not cover the column controls.
+    { key: 'rotate', x: center.x, y: primary.length === 1 && primary[0].type === 'table' ? b.y + b.height + 32 / state.zoom : b.y - 32 / state.zoom }].map(handle => ({ ...handle, ...rotatePoint(handle, center, angle) }));
   if (selected.length === 1 && isConnector(selected[0])) {
     const points = connectorPoints(selected[0]);
     if (points.length > 1) handles.push({ key: 'startBinding', ...points[0] }, { key: 'endBinding', ...points.at(-1)! });
@@ -89,6 +92,21 @@ function drawSelectionBox(ctx: CanvasRenderingContext2D, box: Box, angle: number
   ctx.save();
   if (angle) { ctx.translate(box.x + box.width / 2, box.y + box.height / 2); ctx.rotate(angle); ctx.translate(-box.x - box.width / 2, -box.y - box.height / 2); }
   ctx.setLineDash(dash); ctx.strokeRect(box.x - pad, box.y - pad, box.width + pad * 2, box.height + pad * 2); ctx.restore();
+}
+function cellRect(table: Table, range: CellRange): Box {
+  const box = rangeBox(table.table, range), center = { x: table.x + table.width / 2, y: table.y + table.height / 2 };
+  const middle = rotatePoint({ x: table.x + box.x + box.width / 2, y: table.y + box.y + box.height / 2 }, center, table.angle);
+  return { x: middle.x - box.width / 2, y: middle.y - box.height / 2, width: box.width, height: box.height };
+}
+/** The box of a referenced cell or range, for highlighting formula inputs. */
+function referenceBox(elements: Element[], targetId: string, endId?: string) {
+  const from = parseCellId(targetId), table = from && elements.find(element => element.id === from.tableId);
+  if (!table || !isTable(table)) return;
+  const data = table.table, last = endId ? parseCellId(endId) : from;
+  const position = (id: typeof from, row: number) => id!.rowId === '*' ? { row, column: data.columns.findIndex(track => track.id === id!.columnId) } : indexOfKey(data, id!.key);
+  const a = position(from, 0), b = last && position(last, data.rows.length - 1);
+  if (!a || !b || a.column < 0 || b.column < 0) return;
+  return { box: cellRect(table, cellRange(data, a, b)), angle: table.angle };
 }
 function individualSelectionBoxes(state: State, selected: Element[]) {
   const groups = new Set<string>(), boxes: { box: Box; angle: number; pad: number }[] = [];
@@ -202,14 +220,32 @@ export function drawCanvas(canvas: HTMLCanvasElement, state: State) {
   if (state.grid) drawGrid(ctx, state, width, height, dpr);
   ctx.translate(state.pan.x, state.pan.y); ctx.scale(state.zoom, state.zoom);
   const visible = visibleElements(state.elements, state.layers);
-  for (const element of visible) if (element.id !== state.editing?.id) drawElement(state.editing?.container?.id === element.id ? state.editing.container : element, ctx, state, true, false);
+  // Editing draws the label's shape as previewed; a table is already resized in place.
+  for (const element of visible) if (element.id !== state.editing?.id) drawElement(state.editing?.container?.id === element.id && element.type !== 'table' ? state.editing.container : element, ctx, state, true, false);
   const selectedRoots = visible.filter(element => state.selected.has(element.id) && !(element.containerId && state.selected.has(element.containerId)));
   const primary = selectedRoots.length === 1 ? selectedRoots[0] : undefined;
   const selectedOwner = primary && formulaOwner(primary, state.elements);
   const selectedFormula = selectedOwner && (isNumberBlock(selectedOwner) ? selectedOwner
     : state.elements.find(element => element.containerId === selectedOwner.id && isNumberBlock(element)));
+  const onPage = (ref: { pageId?: string }) => ref.pageId === undefined || ref.pageId === state.activePageId;
   const sourceIds = state.editing?.formula ? new Set(state.numberHint ? [state.numberHint] : [])
-    : new Set(selectedFormula?.numberBlock?.references.map(ref => ref.targetId) ?? []);
+    : new Set(selectedFormula?.numberBlock?.references.filter(onPage).map(ref => ref.targetId) ?? []);
+  const cells = activeCells(state);
+  const cellData = !state.editing?.formula && cells && state.elements.find(element => element.containerId === cells.table.id
+    && element.id.endsWith(':' + state.tableSelection!.focus))?.cell;
+  const cellReferences = state.editing?.formula ? state.editing.formulaData.references : cellData ? cellData.references : selectedFormula?.numberBlock?.references ?? [];
+  ctx.save(); ctx.strokeStyle = state.theme === 'dark' ? '#b4afff' : '#6965db'; ctx.lineWidth = 1.5 / state.zoom;
+  for (const ref of cellReferences.filter(onPage)) {
+    const target = ref.targetId ? referenceBox(visible, ref.targetId, ref.endId) : undefined;
+    if (target) drawSelectionBox(ctx, target.box, target.angle, 0, [4 / state.zoom, 3 / state.zoom]);
+  }
+  if (cells) {
+    const box = cellRect(cells.table, cells.range);
+    ctx.fillStyle = state.theme === 'dark' ? '#b4afff26' : '#6965db1a';
+    ctx.save(); ctx.translate(box.x + box.width / 2, box.y + box.height / 2); ctx.rotate(cells.table.angle); ctx.fillRect(-box.width / 2, -box.height / 2, box.width, box.height); ctx.restore();
+    ctx.lineWidth = 2 / state.zoom; drawSelectionBox(ctx, box, cells.table.angle, 0);
+  }
+  ctx.restore();
   if (sourceIds.size) {
     ctx.save(); ctx.strokeStyle = state.theme === 'dark' ? '#b4afff' : '#6965db';
     ctx.lineWidth = 1.5 / state.zoom;
@@ -221,6 +257,7 @@ export function drawCanvas(canvas: HTMLCanvasElement, state: State) {
   }
   if (state.flowchart?.pageId === state.activePageId) for (const element of state.flowchart.elements) drawElement(element, ctx, state, true, false);
   const gesture = state.gesture;
+  if (gesture?.kind === 'draw-table' && gesture.dragged) drawElement(gesture.table, ctx, state, true, false);
   const connecting = gesture?.kind === 'draw' ? state.elements.find(element => element.id === gesture.id) : gesture?.kind === 'endpoint' ? state.elements.find(element => element.id === gesture.originals[0].id) : null;
   if (connecting && isConnector(connecting)) {
     const points = connectorPoints(connecting);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
-import { assignFormulaName, bindFormula, changedFormulaText, displayNumber, editFormula, FORMULA_LIMIT, NAME_LIMIT, pageFormulaResults, replaceFormulaText } from '../src/formulas.ts';
-import { createFormulaRectangle, flattenNumberBlocks, funnelForecast } from '../src/number-blocks.ts';
+import { assignFormulaName, bindFormula, changedFormulaText, displayNumber, editFormula, evaluateFormula, FORMULA_LIMIT, NAME_LIMIT, pageFormulaResults, replaceFormulaText } from '../src/formulas.ts';
+import { createFormulaRectangle, flattenNumberBlocks } from '../src/number-blocks.ts';
 import { createElement, exportScene, importScene } from '../src/scene.ts';
 import { bindFormulaText, editFormulaText, renderFormulaText } from '../src/formula-text.ts';
 import { copyElements } from '../src/whiteboard/object-actions.ts';
@@ -32,6 +32,43 @@ test('formula arithmetic respects precedence, signed values, percentages, and fu
   assert.deepEqual(values(scene).map(value => value.value), [30, 20, .03, 50, 10, -96.5, 290.5, 1 / 3, 1, 300]);
   assert.equal(displayNumber(scene[2], result(scene, scene[2])), '3%');
   assert.equal(displayNumber(scene[7], result(scene, scene[7])), '0.333333');
+});
+
+test('Excel math, rounding, and statistics functions evaluate numeric arguments', () => {
+  const examples = [
+    ['ABS(-12)', 12], ['SIGN(-.04)', -1], ['INT(-1.1)', -2], ['TRUNC(-12.39,1)', -12.3],
+    ['TRUNC(-1.9)', -1], ['MOD(-3,2)', 1], ['MOD(3,-2)', -1], ['POWER(3,4)', 81],
+    ['SQRT(81)', 9], ['EXP(1)', Math.E], ['LN(EXP(1))', 1], ['LOG(100)', 2], ['LOG(8,2)', 3],
+    ['LOG10(.001)', -3], ['PI()', Math.PI], ['ROUND(1.005,2)', 1.01], ['ROUND(-2.5,0)', -3],
+    ['ROUND(125,-1)', 130], ['ROUNDUP(-0.01,0)', -1], ['ROUNDUP(2.3,1)', 2.3],
+    ['ROUNDDOWN(-19,-1)', -10], ['ceiling.math(-6.3,1)', -6], ['CEILING.MATH(-6.3,1,1)', -7],
+    ['FLOOR.MATH(-6.3,1)', -7], ['FLOOR.MATH(-6.3,1,1)', -6], ['FLOOR.MATH(1.2,.1)=1.2', 1],
+    ['PRODUCT(2,3,4)', 24], ['SUMSQ(3,4)', 25], ['MEDIAN(9,1,5,3)', 4],
+    ['LARGE(9,2)', 'range'], ['SMALL(9,1)', 9], ['STDEV.S(2,4,6)', 2],
+    ['STDEV.P(2,6)', 2], ['VAR.S(2,4,6)', 4], ['VAR.P(2,6)', 4],
+    ['SQRT(-1)', 'range'], ['MOD(1,0)', 'division'], ['POWER(0,-1)', 'division'], ['LOG(10,0)', 'range'],
+    ['STDEV.S(2)', 'division'], ['ABS(1,2)', 'syntax'], ['PI(1)', 'syntax'], ['ROUND(1)', 'syntax'],
+  ];
+  for (const [formula, expected] of examples) {
+    const result = evaluateFormula('=' + formula, [], new Map());
+    if (typeof expected === 'number') {
+      assert.ok('value' in result && Math.abs(result.value - expected) <= Math.abs(expected) * 1e-14, formula);
+    } else assert.equal(result.error, expected, formula);
+  }
+});
+
+test('logical functions use numeric comparisons and only evaluate the selected IF branch', () => {
+  const examples = [
+    ['IF(3*2>=2+4,12,0)', 12], ['IF(-1>0,7)', 0], ['IF(2=2,7,1/0)', 7],
+    ['IF(1<>1,missing,4)', 4], ['IFERROR(1/0,5)', 5], ['IFERROR(3,missing)', 3],
+    ['AND(2<3,3<=3,2<>1)', 1], ['AND(3>4,1)', 0], ['OR(0,-1)', 1],
+    ['XOR(1,1,0)', 0], ['XOR(1,1,1)', 1], ['NOT(0)', 1], ['NOT(-1)', 0],
+  ];
+  const scene = bind(examples.map(([formula], index) => block('example_' + index, '=' + formula)));
+  assert.deepEqual(values(scene).map(item => item.value), examples.map(([, expected]) => expected));
+  scene.push(block('loop', '=IFERROR(loop,0)'));
+  bind(scene);
+  assert.equal(result(scene, scene.at(-1)).error, 'cycle');
 });
 
 test('inline formulas preserve surrounding styles and formats through rename, copy, and native restore', () => {
@@ -206,14 +243,6 @@ test('undo, redo, autosave and the native file preserve bindings, while isolated
   assert.deepEqual(staticScene.slice(1).map(element => element.text), ['A2', '60']);
   assert.equal(new Set(staticScene.map(element => element.id)).size, 3);
   assert.ok(staticScene.every(element => !element.numberBlock && element.groupIds[0] === staticScene[0].groupIds[0]));
-});
-
-test('funnel forecast supplies working formulas and an editable signup-rate assumption', () => {
-  const scene = funnelForecast(), blocks = scene.filter(element => !!element.numberBlock);
-  const display = index => displayNumber(blocks[index], result(scene, blocks[index]));
-  assert.deepEqual([display(2), display(4), display(6)], ['300', '30', '$750']);
-  blocks[1].numberBlock.input = '4%';
-  assert.deepEqual([display(2), display(4), display(6)], ['400', '40', '$1,000']);
 });
 
 test('editable export preserves the visibility and locking of all parts of a static formula rectangle', async () => {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
+import { blankPage } from '../../src/whiteboard/project';
 import { FORMULA_LIMIT } from '../../src/formulas';
 import { seedStorage, waitForInitialSave } from './storage';
 
@@ -9,8 +10,8 @@ const editor = (page: Page) => page.locator('#text-editor');
 const result = (page: Page, name: string) => page.getByRole('status', { name: name + ' result' });
 const formulaDetails = (page: Page) => page.locator('.formula-source dd');
 const layer = (page: Page, name: string) => page.getByRole('button', { name: 'Select and locate ' + name + ' on canvas', exact: true });
-const header = (page: Page, name: string) => page.getByRole('button', { name: 'Rename formula name: ' + name, exact: true });
-const workspace = (page: Page) => page.getByRole('button', { name: 'Toggle pages and layers' }).click();
+const header = (page: Page, name: string) => page.getByRole('button', { name: 'Select component: ' + name, exact: true });
+const componentName = (page: Page) => page.getByRole('textbox', { name: 'Component name', exact: true });
 const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true }).click();
 const redo = (page: Page) => page.getByRole('button', { name: 'Redo', exact: true }).click();
 
@@ -37,14 +38,16 @@ async function input(page: Page, text: string) {
   await expect(editor(page)).toBeHidden();
 }
 async function nameItem(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Set formula name', exact: true }).click();
-  const field = page.getByRole('textbox', { name: 'Formula name', exact: true });
+  await canvas(page).press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Set component name', exact: true }).click();
+  const field = componentName(page);
   await field.fill(name);
   await field.press('Enter');
 }
 async function renameRectangle(page: Page, from: string, to: string) {
-  await header(page, from).click();
-  const field = page.getByRole('textbox', { name: 'Formula name', exact: true });
+  await header(page, from).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Set component name', exact: true }).click();
+  const field = componentName(page);
   await field.fill(to);
   await field.press('Enter');
   await expect(header(page, to)).toBeVisible();
@@ -55,10 +58,17 @@ async function addRectangle(page: Page, x: number, y: number, text: string, name
   await input(page, text);
   if (name) await nameItem(page, name);
 }
-async function startFunnel(page: Page) {
-  await workspace(page);
-  await page.getByRole('button', { name: 'Add funnel forecast' }).click();
-  await expect(page.locator('#save-state')).toHaveText('Saved on this device');
+async function openLegacyForecast(page: Page, theme = 'light') {
+  const elements = JSON.parse(await readFile(new URL('../fixtures/legacy-funnel-forecast.json', import.meta.url), 'utf8'));
+  const forecast = { ...blankPage('Funnel forecast'), elements, pan: { x: 460, y: 150 } };
+  await seedStorage(page, {
+    elements,
+    local: { theme, sidebar: true },
+    project: { type: 'sketchify', version: 1, projectId: 'legacy-forecast', name: 'Forecast', activePageId: forecast.id, pages: [forecast] },
+  });
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Add page', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add funnel forecast' })).toHaveCount(0);
 }
 async function savedPage(page: Page) {
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
@@ -68,6 +78,64 @@ async function savedPage(page: Page) {
     return (activePage ?? project.pages[0]).elements;
   });
 }
+
+test('Layers and the component menu rename the same formula and preserve references', async ({ page, browserName }, testInfo) => {
+  const source = { id: 'price', type: 'rectangle', x: 370, y: 245, width: 165, height: 82, numberBlock: { name: 'price', input: '12', references: [] } };
+  const total = {
+    id: 'total', type: 'rectangle', x: 620, y: 245, width: 165, height: 82,
+    numberBlock: { name: 'total', input: '=price*2', references: [{ start: 1, end: 6, targetId: 'price' }] },
+  };
+  const sales = { ...blankPage('Sales'), elements: [source, total], layers: { 'e:price': { name: 'Legacy price label' } } };
+  await seedStorage(page, {
+    elements: sales.elements, local: { sidebar: true },
+    project: { type: 'sketchify', version: 1, name: 'Sales', activePageId: sales.id, pages: [sales] },
+  });
+  await page.goto('/app');
+  await waitForInitialSave(page);
+  const layerName = page.locator('[data-layer-key="e:price"] > .layer-row > .layer-name');
+  const layerInput = page.getByRole('textbox', { name: 'Layer name', exact: true });
+  await expect(layerName).toHaveText('price');
+  await expect(header(page, 'price')).toBeVisible();
+  await layerName.click({ button: 'right' });
+  await page.locator('#workspace').getByRole('button', { name: 'Set component name', exact: true }).click();
+  await layerInput.fill('TOTAL');
+  await layerInput.press('Enter');
+  await expect(layerInput).toBeFocused();
+  await expect(layerInput).toHaveAttribute('aria-invalid', 'true');
+  await layerInput.fill('unit_price');
+  await layerInput.press('Enter');
+  await expect(layerName).toHaveText('unit_price');
+  await expect(header(page, 'unit_price')).toBeVisible();
+
+  await header(page, 'unit_price').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Set component name', exact: true }).click();
+  await expect(componentName(page)).toHaveValue('unit_price');
+  if (browserName === 'chromium') await page.screenshot({ path: testInfo.outputPath('component-name-desktop-light.png') });
+  await componentName(page).fill('sale price');
+  await componentName(page).press('Enter');
+  await expect(componentName(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(componentName(page)).toHaveAccessibleDescription('Start the formula name with a letter. Use letters, digits, or underscores.');
+  const alert = page.getByRole('dialog', { name: 'Set component name' }).getByRole('alert');
+  await expect(alert).toHaveCSS('font-size', '11px');
+  if (browserName === 'chromium') await page.screenshot({ path: testInfo.outputPath('component-name-error-desktop-light.png') });
+  await componentName(page).fill('sale_price');
+  await expect(alert).toBeHidden();
+  await componentName(page).press('Enter');
+  await expect(layerName).toHaveText('sale_price');
+  const properties = page.getByRole('region', { name: 'Shape properties' });
+  await expect(properties.getByText(/formula name/i)).toHaveCount(0);
+  await undo(page);
+  await expect(layerName).toHaveText('unit_price');
+  await redo(page);
+  await expect(layerName).toHaveText('sale_price');
+  await savedPage(page);
+  await page.reload();
+  await expect(layerName).toHaveText('sale_price');
+  await expect(header(page, 'sale_price')).toBeVisible();
+  await page.mouse.click(640, 275);
+  await expect(result(page, 'total')).toHaveText('24');
+  await expect(formulaDetails(page)).toHaveText('=sale_price*2');
+});
 
 test('inline formulas pair brackets, pick canvas values, and keep independent result formats', async ({ page }) => {
   const errors: string[] = [];
@@ -292,14 +360,14 @@ test('a formula grows past its shape at the canvas text size and shrinks again',
   await expect(editor(page)).toHaveCSS('font-size', '48px');
 });
 
-test('a rectangle is named in Properties and calculates from its existing body', async ({ page }) => {
+test('a named rectangle becomes a formula input when its body gets a value', async ({ page }) => {
   await ready(page);
   await drawRectangle(page, 320, 245);
   await expect(page.getByRole('button', { name: /^(Add|Edit) value$/ })).toHaveCount(0);
   await nameItem(page, 'numberofcustomer');
-  await expect(header(page, 'numberofcustomer')).toBeVisible();
   await openBody(page);
   await input(page, '8');
+  await expect(header(page, 'numberofcustomer')).toBeVisible();
   await expect(result(page, 'numberofcustomer')).toHaveText('8');
   await addRectangle(page, 550, 245, '=numberofcustomer*2');
   await expect(result(page, 'A1')).toHaveText('16');
@@ -344,11 +412,11 @@ test('Duplicate continues the formula name sequence through undo, redo, and relo
   for (const name of ['rate', 'rate_2', 'rate_3', 'rate_4']) await expect(header(page, name)).toBeVisible();
 });
 
-test('dragging a formula name moves its rectangle and keeps click-to-rename', async ({ page }) => {
+test('dragging a formula name moves its rectangle and keeps its rename menu', async ({ page }) => {
   await ready(page);
   await addRectangle(page, 350, 280, '9', 'formula_1');
   const label = header(page, 'formula_1');
-  const name = page.getByRole('textbox', { name: 'Formula name', exact: true });
+  const name = componentName(page);
   const box = (await label.boundingBox())!;
   const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
   const original = await savedPage(page);
@@ -379,10 +447,13 @@ test('dragging a formula name moves its rectangle and keeps click-to-rename', as
   await expect(name).toBeHidden();
   expect(await savedPage(page)).toEqual(moved);
   await label.click();
+  await expect(name).toBeHidden();
+  await label.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Set component name', exact: true }).click();
   await expect(name).toBeFocused();
 });
 
-test('a formula name supports touch rename and a held drag in Chromium', async ({ browser, browserName }) => {
+test('a formula name supports a held drag and can be renamed from Layers on touch', async ({ browser, browserName }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   try {
     const page = await context.newPage();
@@ -392,7 +463,7 @@ test('a formula name supports touch rename and a held drag in Chromium', async (
     await page.goto('/app');
     await waitForInitialSave(page);
     const label = header(page, 'formula_1');
-    const name = page.getByRole('textbox', { name: 'Formula name', exact: true });
+    const name = componentName(page);
 
     if (browserName === 'chromium') {
       const box = (await label.boundingBox())!;
@@ -409,7 +480,15 @@ test('a formula name supports touch rename and a held drag in Chromium', async (
     }
 
     await label.tap();
-    await expect(name).toBeFocused();
+    await expect(name).toBeHidden();
+    await page.getByRole('button', { name: 'Toggle pages and layers' }).tap();
+    const layer = page.locator('[data-layer-key="e:phone-formula"] > .layer-row > .layer-name');
+    await layer.tap();
+    const layerName = page.getByRole('textbox', { name: 'Layer name', exact: true });
+    await expect(layerName).toBeFocused();
+    await layerName.fill('phone_value');
+    await layerName.press('Enter');
+    await expect(layer).toHaveText('phone_value');
   } finally {
     await context.close();
   }
@@ -571,9 +650,8 @@ test('long formulas, errors and recovery survive normal rectangle text editing',
   expect((await editor(page).textContent())?.replaceAll('\u00a0', ' ')).toBe(long);
 });
 
-test('the funnel recalculates through body text and exports static and editable copies', async ({ page }) => {
-  await ready(page);
-  await startFunnel(page);
+test('a saved forecast recalculates through body text and exports static and editable copies', async ({ page }) => {
+  await openLegacyForecast(page);
   await layer(page, 'signup_rate').click();
   await openBody(page);
   await input(page, '4%');
@@ -620,8 +698,7 @@ test('the funnel recalculates through body text and exports static and editable 
 });
 
 test('duplicating a page remaps references and undo restores a deleted input', async ({ page }) => {
-  await ready(page);
-  await startFunnel(page);
+  await openLegacyForecast(page);
   await page.getByRole('button', { name: 'Page actions for Funnel forecast', exact: true }).click();
   await page.getByRole('button', { name: 'Duplicate', exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole('button', { name: 'Funnel forecast copy', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -645,18 +722,20 @@ test('duplicating a page remaps references and undo restores a deleted input', a
   await page.keyboard.press('Delete');
   await layer(page, 'signups').click();
   await expect(result(page, 'signups')).toContainText('Missing reference (signup_rate)');
+  await expect(result(page, 'signups')).toHaveCSS('font-size', '11px');
+  await expect(result(page, 'signups')).toHaveCSS('border-top-width', '1px');
   await expect(formulaDetails(page)).toHaveText('=visitors*signup_rate');
   await expect(page.getByRole('list', { name: 'Reference status' })).toHaveText('signup_rate (missing)');
   await undo(page);
   await layer(page, 'signups').click();
   await expect(result(page, 'signups')).toHaveText('300');
+  await expect(result(page, 'signups')).toHaveCSS('font-size', '13px');
 });
 
 for (const theme of ['light', 'dark']) {
   test(`formula canvas and editing fit desktop in ${theme}`, async ({ page, browserName }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await ready(page, theme);
-    await startFunnel(page);
+    await openLegacyForecast(page, theme);
     await layer(page, 'new_monthly_revenue').click();
     await expect(result(page, 'new_monthly_revenue')).toHaveText('$750');
     if (browserName === 'chromium') await page.screenshot({ path: testInfo.outputPath(`formulas-desktop-${theme}.png`) });

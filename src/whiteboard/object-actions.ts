@@ -2,7 +2,8 @@ import { bounds, DEFAULT_STYLE, importScene, safeTextLink, sceneBounds, uid, unr
 import type { Element, Point, Style } from '../types';
 import type { Controller } from './controller';
 import { snapshot, type CanvasClipboard } from './store';
-import { editFormula, isNumberBlock, nextFormulaName } from '../formulas';
+import { assignTableName, editFormula, formulaNames, isNumberBlock, nextFormulaName } from '../formulas';
+import { cellId, isCellText, isTable, parseCellId } from '../table';
 import { editFormulaText } from '../formula-text';
 import { flattenNumberBlocks } from '../number-blocks';
 import { svgDocument } from './files';
@@ -11,6 +12,7 @@ import { IMAGE_TYPES } from '../images';
 import { bindingKeys } from '../connectors';
 import { expandGroups, groupingOptions, selectionGroup, selectionUnit } from './groups';
 import { visibleElements } from './layers';
+import { workbook } from './project';
 import { NOTE_BACKGROUND } from '../notes';
 
 export function selectionWithChildren(elements: Element[], ids: Set<string>) {
@@ -27,9 +29,15 @@ export function selectionWithChildren(elements: Element[], ids: Set<string>) {
 
 export function copyElements(
   elements: Element[], offset: Point, preserveGroups: string[] = [],
-  formulas: { destination: Element[]; samePage: boolean } = { destination: [], samePage: false },
+  // `from` and `to` are the pages the elements leave and land on, when both belong to this project.
+  formulas: { destination: Element[]; samePage: boolean; from?: string; to?: string } = { destination: [], samePage: false },
 ): Element[] {
   const ids = new Map(elements.map(element => [element.id, uid()]));
+  // Cell ids are derived from their table, so copies must follow the copied table.
+  for (const element of elements) if (isCellText(element) && ids.has(element.containerId!)) {
+    ids.set(element.id, cellId(ids.get(element.containerId!)!, parseCellId(element.id)!.key));
+  }
+  const tableIds = new Set(elements.filter(isTable).map(table => table.id));
   const byId = new Map(elements.map(element => [element.id, element])), members = new Map<string, Set<string>>();
   for (const element of elements) for (const [index, group] of element.groupIds.entries()) {
     if ([element.containerId, element.frameId].some(id => id && byId.get(id)?.groupIds.includes(group))) continue;
@@ -38,10 +46,21 @@ export function copyElements(
   }
   // A copied member leaves its parent groups; complete child groups stay intact.
   const groups = new Map([...members].filter(([id, members]) => members.size > 1 || preserveGroups.includes(id)).map(([id]) => [id, preserveGroups.includes(id) ? id : uid()]));
-  const occupied = new Set(formulas.destination.filter(isNumberBlock).map(block => block.numberBlock.name.toLowerCase()));
+  const occupied = formulaNames(formulas.destination);
   const blocks = elements.filter(isNumberBlock), formulaIds = new Set(blocks.map(block => block.id));
-  const reserved = new Set([...occupied, ...blocks.map(block => block.numberBlock.name.toLowerCase())]);
-  const remapReference = (targetId: string | null) => targetId && formulaIds.has(targetId) ? ids.get(targetId)! : formulas.samePage ? targetId : null;
+  const reserved = new Set([...occupied, ...formulaNames(elements)]);
+  const remapReference = (targetId: string | null) => {
+    const cell = targetId ? parseCellId(targetId) : undefined;
+    if (cell && tableIds.has(cell.tableId)) return cellId(ids.get(cell.tableId)!, cell.key);
+    return targetId && formulaIds.has(targetId) ? ids.get(targetId)! : formulas.samePage ? targetId : null;
+  };
+  const remapReferences = <T extends { targetId: string | null; endId?: string; pageId?: string }>(references: T[]) => references.map(ref => {
+    // A reference into a third page points at the same item wherever the copy lands.
+    if (ref.pageId !== undefined && ref.pageId !== formulas.from) return { ...ref };
+    const next = { ...ref, targetId: remapReference(ref.targetId), ...(ref.endId ? { endId: remapReference(ref.endId) ?? undefined } : {}) };
+    if (ref.pageId !== undefined) { if (next.targetId && formulas.to !== undefined) next.pageId = formulas.to; else delete next.pageId; }
+    return next;
+  });
   return elements.map(element => {
     const copy = { ...snapshot(element), id: ids.get(element.id)!, x: element.x + offset.x, y: element.y + offset.y };
     if (element.frameId) copy.frameId = ids.get(element.frameId) ?? null;
@@ -53,12 +72,14 @@ export function copyElements(
         data.name = nextFormulaName(data.name, reserved);
         reserved.add(data.name.toLowerCase());
       }
-      data.references = data.references.map(ref => ({
-        ...ref,
-        targetId: remapReference(ref.targetId),
-      }));
+      data.references = remapReferences(data.references);
     }
-    if (copy.formulaText) copy.formulaText.references = copy.formulaText.references.map(ref => ({ ...ref, targetId: remapReference(ref.targetId) }));
+    if (isTable(copy) && occupied.has(copy.table.name.toLowerCase())) {
+      copy.table.name = assignTableName(reserved, copy.table.name);
+      reserved.add(copy.table.name.toLowerCase());
+    }
+    if (copy.cell) copy.cell.references = remapReferences(copy.cell.references);
+    if (copy.formulaText) copy.formulaText.references = remapReferences(copy.formulaText.references);
     copy.groupIds = element.groupIds.filter(id => groups.has(id)).map(id => groups.get(id)!);
     if (Array.isArray(element.boundElements)) copy.boundElements = element.boundElements.filter(bound => ids.has(bound.id)).map(bound => ({ ...bound, id: ids.get(bound.id)! }));
     return copy;
@@ -73,10 +94,13 @@ export class ObjectActions {
     const s = this.app.state, elements = this.editable();
     const member = elements.find(element => s.editingGroup && element.groupIds.includes(s.editingGroup));
     const ancestors = member && s.editingGroup ? member.groupIds.slice(member.groupIds.indexOf(s.editingGroup)) : [];
-    return copyElements(elements, offset, ancestors, { destination: s.elements, samePage: true });
+    return copyElements(elements, offset, ancestors, { destination: s.elements, samePage: true, from: s.activePageId, to: s.activePageId });
   }
   select(id: string, additive = false) {
-    const s = this.app.state, element = s.elements.find(element => element.id === id);
+    const s = this.app.state;
+    let element = s.elements.find(element => element.id === id);
+    // Cell text is part of its table and is never selected on its own.
+    if (element && isCellText(element)) { id = element.containerId!; element = s.elements.find(element => element.id === id); }
     if (!element) return;
     const parent = element.containerId && s.elements.find(parent => parent.id === element.containerId);
     if (s.editingGroup && !(parent || element).groupIds.includes(s.editingGroup)) {
@@ -126,16 +150,19 @@ export class ObjectActions {
     a.commit();
   }
   closeMenu(focus = true) { this.app.state.contextMenu = null; if (focus) this.app.canvas.focus({ preventScroll: true }); }
-  openMenu(x: number, y: number, point: Point) {
+  openMenu(x: number, y: number, point: Point, labelId?: string) {
     const a = this.app, s = a.state;
     a.text.finish(); a.finishGesture();
     const hit = [...a.visible()].reverse().find(element => pointInElementBounds(element, point, 7 / s.zoom));
     const selected = this.selected(), box = selected.length ? sceneBounds(selected) : null;
     const insideSelection = selected.length === 1 ? pointInElementBounds(selected[0], point, 7 / s.zoom) : box && point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
-    if (hit && !s.selected.has(hit.id) && !insideSelection) this.select(hit.id);
+    if (labelId) this.select(labelId);
+    else if (hit && !s.selected.has(hit.id) && !insideSelection) this.select(hit.id);
     else if (!hit && !insideSelection) { s.selected.clear(); s.editingGroup = null; }
     s.tool = 'selection'; s.menu = false;
-    s.contextMenu = { x, y, point };
+    const roots = s.elements.filter(element => s.selected.has(element.id) && !(element.containerId && s.selected.has(element.containerId)) && !(element.frameId && s.selected.has(element.frameId)));
+    const componentId = labelId ?? (roots.length === 1 ? roots[0].id : undefined);
+    s.contextMenu = { x, y, point, componentId };
     if (s.selected.size && innerWidth > 760) s.panel = true;
   }
   async writeText(text: string, success: string) {
@@ -147,15 +174,16 @@ export class ObjectActions {
   clipboardPayload(): CanvasClipboard {
     const s = this.app.state, elements = snapshot(this.selected());
     let origin: CanvasClipboard['origin'];
-    if (elements.some(element => isNumberBlock(element) || element.formulaText)) {
+    if (elements.some(element => isNumberBlock(element) || element.formulaText || element.cell)) {
       if (!s.projectId) { s.projectId = uid(); this.app.persistence.schedule(); }
       origin = { projectId: s.projectId, pageId: s.activePageId };
       for (const element of elements) {
         if (isNumberBlock(element)) {
           const data = element.numberBlock;
-          Object.assign(data, editFormula(data.input, data.references, s.elements));
+          Object.assign(data, editFormula(data.input, data.references, s.elements, undefined, workbook(s)));
         }
-        if (element.formulaText) element.formulaText = editFormulaText(element.formulaText, s.elements);
+        if (element.formulaText) element.formulaText = editFormulaText(element.formulaText, s.elements, workbook(s));
+        if (element.cell) Object.assign(element.cell, editFormula(element.cell.input, element.cell.references, s.elements, element.containerId!, workbook(s)));
       }
     }
     const payload: CanvasClipboard = { type: 'sketchify-clipboard', elements, ...(origin ? { origin } : {}) };
@@ -209,7 +237,7 @@ export class ObjectActions {
         if (plain) text = await (await plain.getType('text/plain')).text();
       } else text = await navigator.clipboard.readText();
       if (text && stillOnPage()) a.run(() => {
-        if (this.pasteDrawing(text, point)) return;
+        if (this.pasteDrawing(text, point) || a.tables.paste(text, point)) return;
         const p = point ?? a.world(a.width / 2, a.height / 2);
         const element = { ...a.createDrawingElement('text', p), text: text.slice(0, 10000) };
         a.measure(element); a.state.elements.push(element); a.state.selected = new Set([element.id]); a.commit();
@@ -347,7 +375,9 @@ export class ObjectActions {
     a.persistence.schedule();
   }
   execute(action: string) {
-    const point = this.app.state.contextMenu ? snapshot(this.app.state.contextMenu.point) : undefined; this.closeMenu();
+    const a = this.app, menu = a.state.contextMenu;
+    const point = menu ? snapshot(menu.point) : undefined, componentId = menu?.componentId;
+    this.closeMenu();
     switch (action) {
       case 'cut': void this.copy(true); break;
       case 'copy': void this.copy(); break;
@@ -364,6 +394,11 @@ export class ObjectActions {
       case 'unbind-text': this.unbindText(); break;
       case 'lock': this.toggleLock(); break;
       case 'object-link': this.openLink(); break;
+      case 'component-name': {
+        const component = a.state.elements.find(element => element.id === componentId);
+        if (component && !a.isLocked(component)) { a.state.componentNaming = component.id; a.openDialog('component-name'); }
+        break;
+      }
       case 'copy-object-link': void this.copyLink(); break;
       default: this.app.action(action);
     }

@@ -5,8 +5,10 @@ import type { Element, Mark, Point } from '../types';
 import type { Controller } from './controller';
 import { snapshot, type FormulaEditData, type State } from './store';
 import { ink, selectionHandles } from './canvas';
-import { fitBoundText, textContainer } from '../bound-text';
+import { fitBoundText, fitTable, textContainer } from '../bound-text';
+import { cellId, isCellText, isTable, keyAt, ownerCell, cellAt, type CellIndex, type Table } from '../table';
 import { layerModel } from './layers';
+import { workbook } from './project';
 import { changedFormulaText, editFormula, formulaOwner, replaceFormulaText, type ResultFormat } from '../formulas';
 import { bindFormulaText, editFormulaText, inlineFormulas, singleFormulaRange } from '../formula-text';
 import { formulaSuggestions, replaceDisplayedText } from './number-session';
@@ -32,6 +34,8 @@ export class TextSession {
   refreshFontMetrics() { this.baselineOffsets.clear(); this.resize(); }
   edit(p: Point, existing?: Element) {
     if (existing && this.app.isLocked(existing)) return;
+    const table = this.app.tables.owner(existing);
+    if (table) return this.editCell(table, cellAt(table, p));
     this.finish(); const a = this.app, s = a.state;
     const parent = existing && (textContainer(existing) ? existing : s.elements.find(element => element.id === existing.containerId));
     if (parent && a.isLocked(parent)) return;
@@ -42,8 +46,8 @@ export class TextSession {
     if (parent?.type === 'stickynote') Object.assign(element, { strokeColor: parent.strokeColor, opacity: parent.opacity, fontSize: parent.fontSize, fontFamily: parent.fontFamily, baseFontSize: parent.fontSize });
     if (parent && textContainer(parent)) Object.assign(element, { containerId: parent.id, textAlign: label?.textAlign ?? parent.textAlign ?? 'center', verticalAlign: label?.verticalAlign ?? parent.verticalAlign ?? 'middle' });
     const data = formulaOwner(element, s.elements).numberBlock;
-    const template = element.formulaText && editFormulaText(element.formulaText, s.elements);
-    const source = data && (data.input.startsWith('=') || data.format && data.input) ? editFormula(data.input, data.references, s.elements) : undefined;
+    const template = element.formulaText && editFormulaText(element.formulaText, s.elements, workbook(s));
+    const source = data && (data.input.startsWith('=') || data.format && data.input) ? editFormula(data.input, data.references, s.elements, undefined, workbook(s)) : undefined;
     const format = snapshot(data?.format);
     if (template) Object.assign(element, template.source);
     else if (source) replaceDisplayedText(element, source.input);
@@ -59,6 +63,40 @@ export class TextSession {
     if (innerWidth > 760) s.panel = true;
     this.resize(); a.get('text-editor').focus({ preventScroll: true });
   }
+  /** Opens a table cell. Formulas show their input with current cell addresses. */
+  editCell(target: Table, index: CellIndex) {
+    this.finish();
+    const a = this.app, s = a.state, table = a.tables.table(target.id);
+    if (!table || a.isLocked(table)) return;
+    const position = ownerCell(table.table, index.row, index.column);
+    const id = cellId(table.id, keyAt(table.table, position.row, position.column));
+    const label = s.elements.find(element => element.id === id);
+    const element = label ? snapshot(label) : createElement('text', table.x, table.y, a.tables.textStyle(table));
+    if (!label) Object.assign(element, { id, containerId: table.id, verticalAlign: table.verticalAlign ?? 'middle', frameId: table.frameId, groupIds: snapshot(table.groupIds) });
+    const data = element.cell, source = data && editFormula(data.input, data.references, s.elements, table.id, workbook(s));
+    if (source) replaceDisplayedText(element, source.input);
+    const literalPrefix = !source && element.text.startsWith('=') ? '=' : element.text.startsWith("'=") ? "'=" : undefined;
+    s.editing = { id, element, fresh: !label, container: snapshot(table), formulaData: { references: source?.references ?? [], formats: [], format: snapshot(data?.format) }, literalPrefix };
+    a.tables.select(table, position);
+    s.selected.clear(); s.numberHint = null; s.tableHover = null; s.tableMenu = null;
+    a.get('text-editor').hidden = false; s.linkTarget = null;
+    this.editor.load(element);
+    this.updateFormula(); this.formulaVersions = new WeakMap(); this.rememberFormula();
+    if (innerWidth > 760) s.panel = true;
+    this.resize(); a.get('text-editor').focus({ preventScroll: true });
+  }
+  // Rows grow while typing, always measured from the sizes the edit started with.
+  private fitEditingCell(display: Element, singleLine: boolean) {
+    const a = this.app, s = a.state, editing = s.editing!, table = a.tables.table(editing.container!.id)!;
+    const original = editing.container!;
+    Object.assign(table, { x: original.x, y: original.y, width: original.width, height: original.height });
+    table.table.rows = snapshot(original.table!.rows);
+    const others = s.elements.filter(element => element.containerId === table.id && element.id !== editing.id && isCellText(element));
+    // A formula is edited on one line, so its source does not stretch the row.
+    const line = singleLine ? { ...display, text: '=', textSpans: [] } : display;
+    fitTable(table, [...others, line], a.ctx);
+    if (singleLine) Object.assign(display, { x: line.x, y: line.y, width: line.width, height: line.height, angle: line.angle, textWidth: line.textWidth });
+  }
   // Editing a label settles its shape on the grid; opening and closing it unchanged does not.
   private gridFit(element: Element) {
     const s = this.app.state;
@@ -72,7 +110,8 @@ export class TextSession {
     const singleLine = !!formula && !formula.inline || !!singleFormulaRange(element.text);
     const hasFormula = singleLine || inlineFormulas(element.text).length > 0;
     const display = hasFormula ? { ...element } : element;
-    if (editing.container) {
+    if (editing.container && isTable(editing.container)) this.fitEditingCell(display, singleLine);
+    else if (editing.container) {
       const parent = s.elements.find(parent => parent.id === element.containerId)!;
       if (parent.type !== 'stickynote') editing.container = snapshot(parent);
       const container = hasFormula ? snapshot(editing.container) : editing.container;
@@ -292,6 +331,7 @@ export class TextSession {
     const element = snapshot(editing.element), id = editing.id, fresh = editing.fresh, container = editing.container && snapshot(editing.container);
     s.editing = null; s.linkTarget = null; s.numberHint = null;
     a.get('text-editor').hidden = true; if (!s.locked) s.tool = 'selection';
+    if (container && isTable(container)) { this.finishCell(cancel, snapshot(editing.formulaData), element, container, fresh, editing); return; }
     if (!cancel) {
       Object.assign(element, this.editor.model);
       const escapeEquals = !editing.literalPrefix && element.text.startsWith("'=");
@@ -305,7 +345,7 @@ export class TextSession {
       const standalone = element.text.startsWith('=') && !editing.literalPrefix && !escapeEquals;
       const originalText = s.elements.find(item => item.id === id)?.text;
       const template = !standalone && (element.formulaText || originalText !== element.text)
-        ? bindFormulaText({ text: element.text, textSpans: element.textSpans }, s.elements, references, formats) : undefined;
+        ? bindFormulaText({ text: element.text, textSpans: element.textSpans }, s.elements, references, formats, workbook(s)) : undefined;
       if (template) element.formulaText = template;
       else delete element.formulaText;
       a.numbers.applyInput(element, container, standalone ? references : undefined, editing.pickedNames, data.format);
@@ -336,10 +376,52 @@ export class TextSession {
       a.commit();
     } else if (container || !fresh) a.objects.select(container?.id ?? id);
   }
+  private finishCell(cancel: boolean, data: FormulaEditData, element: Element, original: Table, fresh: boolean, editing: NonNullable<State['editing']>) {
+    const a = this.app, s = a.state, table = a.tables.table(original.id);
+    if (!table) return;
+    const position = s.tableSelection?.focus;
+    const select = () => {
+      a.objects.select(table.id);
+      if (position) s.tableSelection = { tableId: table.id, anchor: position, focus: position };
+    };
+    // Start from the sizes the edit opened with; committing grows the row again as needed.
+    Object.assign(table, { x: original.x, y: original.y, width: original.width, height: original.height });
+    table.table.rows = snapshot(original.table!.rows);
+    if (cancel) { a.syncGeometry(); select(); return; }
+    Object.assign(element, this.editor.model);
+    const escapeEquals = !editing.literalPrefix && element.text.startsWith("'=");
+    if (escapeEquals) Object.assign(element, replaceRange(element, 0, 1, ''));
+    const standalone = element.text.startsWith('=') && !editing.literalPrefix && !escapeEquals;
+    delete element.cell;
+    if (standalone) {
+      a.numbers.savePickedNames(data.references, editing.pickedNames, element.id);
+      const input = element.text.trimEnd(), format = data.format && data.format !== 'usd' ? data.format : undefined;
+      element.cell = { input, references: a.numbers.bind(input, table.id, data.references), ...(format ? { format } : {}) };
+      s.projectId ??= crypto.randomUUID();
+    }
+    const current = a.tables.table(original.id)!;
+    const bound = Array.isArray(current.boundElements) ? current.boundElements.filter(item => item.id !== element.id) : [];
+    const index = s.elements.findIndex(item => item.id === element.id);
+    if (element.text.trim()) {
+      current.boundElements = [...bound, { id: element.id, type: 'text' }];
+      if (index < 0) s.elements.push(element); else s.elements[index] = element;
+    } else if (!fresh) {
+      current.boundElements = bound;
+      s.elements.splice(index, 1);
+    }
+    select();
+    a.commit();
+  }
+  /** Finishes a cell and selects the next one, as Enter and Tab do in a spreadsheet. */
+  private finishAndMove(move: () => void) {
+    this.finish(); this.app.canvas.focus(); move();
+  }
+  private editingCell() { const container = this.app.state.editing?.container; return !!container && isTable(container); }
   private submitFormula(acceptSuggestion: boolean) {
     const a = this.app, active = a.state.editing?.formula?.active ?? -1;
     const suggestion = acceptSuggestion ? formulaSuggestions(a.state)[active] : undefined;
     if (suggestion) a.numbers.pick(suggestion);
+    else if (this.editingCell()) this.finishAndMove(() => a.tables.move(1, 0));
     else { this.finish(); a.canvas.focus(); }
   }
   mount() {
@@ -350,6 +432,7 @@ export class TextSession {
       if (a.state.editing.formula && ['insertParagraph', 'insertLineBreak'].includes(event.inputType)) {
         event.preventDefault(); this.submitFormula(true); return;
       }
+      if (this.editingCell() && event.inputType === 'insertParagraph') { event.preventDefault(); this.finishAndMove(() => a.tables.move(1, 0)); return; }
       if (event.inputType !== 'insertText') return;
       const { start, end } = this.editor.captureSelection(), { text } = this.editor.model;
       if (start !== end) return;
@@ -379,6 +462,8 @@ export class TextSession {
         }
       }
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); this.finish(); a.canvas.focus(); }
+      else if (this.editingCell() && event.key === 'Tab') { event.preventDefault(); event.stopPropagation(); this.finishAndMove(() => a.tables.advance(event.shiftKey ? -1 : 1)); }
+      else if (this.editingCell() && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); this.finishAndMove(() => a.tables.move(1, 0)); }
     });
     a.listen(a.get('text-formatting'), 'pointerdown', event => {
       if (a.state.editing && (event.target as HTMLElement).closest('button')) { event.preventDefault(); this.editor.captureSelection(); }

@@ -4,8 +4,17 @@ import { layerAncestors, layerMembers, layerModel, moveLayer } from './layers';
 import { copyElements } from './object-actions';
 import { snapshot } from './store';
 import { uid } from '../scene';
-import { funnelForecast } from '../number-blocks';
+import { isTable } from '../table';
+import { componentUsesFormulaName } from './number-session';
 import type { Element } from '../types';
+
+/** Formulas name pages, so two pages cannot share a name, whatever the capitals. */
+function freeName(pages: CanvasPage[], base: string, next: (number: number) => string) {
+  const taken = new Set(pages.map(page => page.name.toLowerCase()));
+  let name = base, number = 2;
+  while (taken.has(name.toLowerCase())) name = next(number++);
+  return name;
+}
 
 export class WorkspaceActions {
   constructor(readonly app: Controller) {}
@@ -14,23 +23,20 @@ export class WorkspaceActions {
     if (id === this.app.state.activePageId || !this.app.state.pages.some(page => page.id === id)) return;
     this.finish(); activatePage(this.app.state, id);
     for (const element of this.app.state.elements) if (element.type === 'text') this.app.measure(element);
-    this.app.refreshSceneGeometry(); this.app.store.pageHistory(); this.app.persistence.schedule();
+    this.app.refreshSceneGeometry(); this.app.refreshDependents(); this.app.store.pageHistory(); this.app.persistence.schedule();
   }
   addPage() {
     this.finish(); const s = this.app.state;
-    let number = 1; while (s.pages.some(page => page.name === `Page ${number}`)) number++;
+    let number = 1; while (s.pages.some(page => page.name.toLowerCase() === `page ${number}`)) number++;
     const page = blankPage(`Page ${number}`); s.pages.push(page); this.switchPage(page.id);
   }
-  addFunnelForecast() { this.addTemplatePage('Funnel forecast', funnelForecast()); }
   addTemplatePage(base: string, elements: Element[]) {
     this.finish();
     const s = this.app.state, [first] = s.pages;
     // An untouched workspace has nothing to keep, so the template takes the blank page's place.
     const empty = s.pages.length === 1 && first.name === 'Page 1' && !s.elements.length
       && !Object.keys(s.layers).length && s.background === '#ffffff';
-    let name = base, copy = 2;
-    while (s.pages.some(page => page.name === name)) name = base + ' ' + copy++;
-    const page = blankPage(name);
+    const page = blankPage(freeName(s.pages, base, number => base + ' ' + number));
     page.elements = elements;
     s.projectId ??= uid();
     s.pages.push(page);
@@ -41,13 +47,19 @@ export class WorkspaceActions {
     return !empty;
   }
   renamePage(id: string, name: string) {
-    const page = this.app.state.pages.find(page => page.id === id);
-    if (page && name.trim()) { page.name = name.trim().slice(0, 100); this.app.persistence.schedule(); }
+    const s = this.app.state, page = s.pages.find(page => page.id === id), next = name.trim().slice(0, 100);
+    if (!page || !next || next === page.name) return '';
+    if (s.pages.some(other => other.id !== id && other.name.toLowerCase() === next.toLowerCase())) return 'Another page already has that name.';
+    page.name = next;
+    this.app.respellPages(false); this.app.persistence.schedule();
+    return '';
   }
   duplicatePage(id: string) {
     this.finish(); const s = this.app.state, source = projectPages(s).find(page => page.id === id); if (!source) return;
-    const page = { ...blankPage(`${source.name} copy`), background: source.background, pan: snapshot(source.pan), zoom: source.zoom };
-    page.elements = copyElements(snapshot(source.elements), { x: 0, y: 0 });
+    const base = `${source.name} copy`.slice(0, 100);
+    const page = { ...blankPage(freeName(s.pages, base, number => `${base.slice(0, 96)} ${number}`)), background: source.background, pan: snapshot(source.pan), zoom: source.zoom };
+    // References within the page follow the copy; references to other pages stay.
+    page.elements = copyElements(snapshot(source.elements), { x: 0, y: 0 }, [], { destination: [], samePage: false, from: source.id, to: page.id });
     const groups = new Map([...new Set(source.elements.flatMap(element => element.groupIds))].map(id => [id, uid()]));
     source.elements.forEach((element, index) => { page.elements[index].groupIds = element.groupIds.map(id => groups.get(id)!); });
     const keys = new Map<string, string>();
@@ -69,6 +81,7 @@ export class WorkspaceActions {
     this.finish();
     if (s.activePageId === id) this.switchPage(s.pages[index ? index - 1 : 1].id);
     s.pages = s.pages.filter(page => page.id !== id); s.deletingPage = null;
+    this.app.respellPages(false); this.app.refreshSceneGeometry(); this.app.refreshDependents();
     this.app.store.pageHistory(); this.app.persistence.schedule();
   }
   replaceProject(project: Project) {
@@ -76,7 +89,7 @@ export class WorkspaceActions {
     s.projectId = project.projectId; s.pages = project.pages; s.activePageId = ''; s.name = project.name;
     activatePage(s, project.activePageId); this.app.store.resetHistory(true);
     for (const element of s.elements) if (element.type === 'text') this.app.measure(element);
-    this.app.refreshSceneGeometry(); this.app.persistence.schedule();
+    this.app.refreshSceneGeometry(); this.app.refreshDependents(); this.app.persistence.schedule();
   }
   replaceCanvas(page: CanvasPage, name: string) {
     if (this.app.state.pages.length === 1) {
@@ -97,11 +110,16 @@ export class WorkspaceActions {
     if (reveal && !remove) this.app.revealLayer(members.filter(element => !model.hidden.has(element.id)));
   }
   renameLayer(key: string, name: string) {
-    const s = this.app.state, model = layerModel(s.elements, s.layers), node = model.nodes.get(key); if (!node) return;
-    if (s.layers[key]?.locked || node.element?.locked || layerAncestors(model, key).some(parent => s.layers[parent.key]?.locked || parent.element?.locked)) return;
-    if (node.element?.type === 'frame') node.element.name = name.trim().slice(0, 100) || 'Frame';
-    else s.layers[key] = { ...s.layers[key], name: name.trim().slice(0, 100) || undefined };
+    const a = this.app, s = a.state, model = layerModel(s.elements, s.layers), node = model.nodes.get(key);
+    if (!node) return '';
+    if (s.layers[key]?.locked || node.element?.locked || layerAncestors(model, key).some(parent => s.layers[parent.key]?.locked || parent.element?.locked)) return 'Unlock this item before renaming it.';
+    const element = node.element, next = name.trim().slice(0, 100);
+    if (element && isTable(element)) return a.tables.rename(element, next);
+    if (element && componentUsesFormulaName(element, s.elements)) return a.numbers.rename(element, next);
+    if (element?.type === 'frame') element.name = next || 'Frame';
+    else if (next !== node.name) s.layers[key] = { ...s.layers[key], name: next || undefined };
     this.app.commit();
+    return '';
   }
   toggleLayer(key: string, flag: 'hidden' | 'locked') {
     this.finish(); const s = this.app.state, model = layerModel(s.elements, s.layers), node = model.nodes.get(key); if (!node) return;

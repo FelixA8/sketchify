@@ -49,6 +49,7 @@ export default async function Page({ params }: UseCasePageProps) {
         <nav className={styles.nav} aria-label="Main navigation">
           <Link href="/">Home</Link>
           <Link href="/templates">Templates</Link>
+          <Link href="/docs">Docs</Link>
         </nav>
         <Link href="/app" prefetch={false} className={styles.headerButton}>Open whiteboard</Link>
       </header>

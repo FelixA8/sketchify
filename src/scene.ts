@@ -1,10 +1,11 @@
 import type { Style, Element, Point, Box, Marks, TextSpan, ImportResult } from './types';
-import { assignFormulaName, isNumberBlock, numericValue, readNumberBlock } from './formulas';
+import { assignFormulaName, assignTableName, isNumberBlock, numericValue, readCellFormula, readNumberBlock } from './formulas';
+import { createTableData, isTable, MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, readTableData, scaleTracks, TABLE_FONT_SIZE, total } from './table';
 import { readFormulaText } from './formula-text';
 import { isImageData } from './images';
 import { NOTE_SIZE, NOTE_MIN_SIZE, NOTE_BACKGROUND, NOTE_INK } from './notes';
 import { pointsOnBezierCurves } from 'points-on-curve';
-const TOOLS: Element['type'][] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'stickynote', 'eraser', 'frame', 'image'];
+const TOOLS: Element['type'][] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'stickynote', 'table', 'eraser', 'frame', 'image'];
 const DEFAULT_STYLE: Style = { strokeColor: '#1b1b1f', backgroundColor: 'transparent', strokeWidth: 2, strokeStyle: 'solid', fillStyle: 'hachure', roughness: 1, roundness: null, opacity: 100, fontSize: 32, fontFamily: 5 };
 const STROKE_VARIATION_SEEDS = Object.freeze([17, 142, 741, 2027, 8191]);
 const strokeVariations = new Map<Element['type'], { remaining: number[]; previous: number | null }>();
@@ -63,7 +64,12 @@ function nextStrokeSeed(type: Element['type']): number {
 
 function createElement(type: Element['type'], x: number, y: number, style: Partial<Style> & { seed?: number } = {}): Element {
   const { textAlign, ...properties } = style;
-  return { ...DEFAULT_STYLE, ...properties, id: uid(), type, x, y, width: 0, height: 0, angle: 0, roundness: type === 'rectangle' ? clone(style.roundness ?? null) : null, seed: Number.isFinite(style.seed) ? style.seed! : nextStrokeSeed(type), points: [], text: '', ...(type === 'text' ? { textSpans: [], ...(textAlign ? { textAlign } : {}) } : {}), ...(type === 'stickynote' ? { width: NOTE_SIZE, height: NOTE_SIZE, baseHeight: NOTE_SIZE, created: Date.now(), backgroundColor: style.backgroundColor && style.backgroundColor !== 'transparent' ? style.backgroundColor : NOTE_BACKGROUND, strokeColor: style.strokeColor ?? NOTE_INK, fillStyle: 'solid', roughness: 0, textAlign: 'center', verticalAlign: 'middle' } : {}), version: 1, versionNonce: 0, isDeleted: false, groupIds: [], boundElements: null, updated: Date.now() };
+  const element: Element = { ...DEFAULT_STYLE, ...properties, id: uid(), type, x, y, width: 0, height: 0, angle: 0, roundness: type === 'rectangle' ? clone(style.roundness ?? null) : null, seed: Number.isFinite(style.seed) ? style.seed! : nextStrokeSeed(type), points: [], text: '', ...(type === 'text' ? { textSpans: [], ...(textAlign ? { textAlign } : {}) } : {}), ...(type === 'stickynote' ? { width: NOTE_SIZE, height: NOTE_SIZE, baseHeight: NOTE_SIZE, created: Date.now(), backgroundColor: style.backgroundColor && style.backgroundColor !== 'transparent' ? style.backgroundColor : NOTE_BACKGROUND, strokeColor: style.strokeColor ?? NOTE_INK, fillStyle: 'solid', roughness: 0, textAlign: 'center', verticalAlign: 'middle' } : {}), version: 1, versionNonce: 0, isDeleted: false, groupIds: [], boundElements: null, updated: Date.now() };
+  if (type === 'table') {
+    const table = createTableData('');
+    Object.assign(element, { table, width: total(table.columns), height: total(table.rows), roundness: null, fontSize: TABLE_FONT_SIZE, textAlign: textAlign ?? 'center', verticalAlign: 'middle' });
+  }
+  return element;
 }
 
 function unrotatedBounds(element: Element): Box {
@@ -128,7 +134,7 @@ function hitTest(element: Element, p: Point, tolerance = 7) {
     return curvedArrowPoints(element).some((pt, i, pts) => i > 0 && segmentDistance(p, { x: pts[i - 1][0] + element.x, y: pts[i - 1][1] + element.y }, { x: pt[0] + element.x, y: pt[1] + element.y }) <= tolerance + element.strokeWidth / 2);
   }
   if (p.x < b.x - tolerance || p.x > b.x + b.width + tolerance || p.y < b.y - tolerance || p.y > b.y + b.height + tolerance) return false;
-  if (element.type === 'text' || element.type === 'image' || element.type === 'stickynote') return true;
+  if (element.type === 'text' || element.type === 'image' || element.type === 'stickynote' || element.type === 'table') return true;
   const filled = element.backgroundColor !== 'transparent';
   if (element.type === 'ellipse') {
     const rx = b.width / 2 || 1, ry = b.height / 2 || 1;
@@ -170,6 +176,11 @@ function resizeLocalElement(original: Element, target: Box) {
   element.width = target.width;
   element.height = target.height;
   if (element.type === 'stickynote') { element.width = Math.max(NOTE_MIN_SIZE, target.width); element.height = Math.max(NOTE_MIN_SIZE, target.height); element.baseHeight = element.height; element.fontSize = Math.max(16, original.fontSize * element.width / Math.max(1, old.width)); }
+  if (isTable(element)) {
+    scaleTracks(element.table.columns, Math.abs(target.width), MIN_COLUMN_WIDTH);
+    scaleTracks(element.table.rows, Math.abs(target.height), MIN_ROW_HEIGHT);
+    element.width = total(element.table.columns); element.height = total(element.table.rows);
+  }
   if (['line', 'arrow', 'freedraw'].includes(element.type)) {
     element.points = original.points.map(([x, y]) => [((x + original.x - old.x) / (old.width || 1)) * target.width, ((y + original.y - old.y) / (old.height || 1)) * target.height]);
   }
@@ -214,6 +225,8 @@ function importScene(raw: unknown, native = false): ImportResult {
   const elements = data.elements.filter(e => !e?.isDeleted).flatMap<Element>(e => {
     const legacy = e?.type === 'numberblock', type = e?.type === 'numberblock' ? 'rectangle' : e?.type;
     if (!e || !type || !TOOLS.includes(type) || ['selection', 'hand', 'eraser'].includes(type) || (legacy && !native)) { skipped++; return []; }
+    const table = type === 'table' ? readTableData(e.table) : undefined;
+    if (type === 'table' && !table) { skipped++; return []; }
     const imageData = e.type === 'image' ? e.imageData ?? data.files?.[e.fileId ?? '']?.dataURL : undefined;
     if (e.type === 'image' && !isImageData(imageData)) { skipped++; return []; }
     const element: Element = { ...createElement(type, finite(e.x), finite(e.y), { seed: finite(e.seed, 1) }), ...e, type,
@@ -231,8 +244,8 @@ function importScene(raw: unknown, native = false): ImportResult {
       ...(e.type === 'stickynote' ? { created: typeof e.created === 'number' && Number.isFinite(e.created) && Math.abs(e.created) <= 8.64e15 ? e.created : null, width: Math.max(NOTE_MIN_SIZE, finite(e.width, NOTE_SIZE)), height: Math.max(NOTE_MIN_SIZE, finite(e.height, NOTE_SIZE)), baseHeight: Math.max(NOTE_MIN_SIZE, finite(e.baseHeight, finite(e.height, NOTE_SIZE))), backgroundColor: color(e.backgroundColor, NOTE_BACKGROUND) === 'transparent' ? NOTE_BACKGROUND : color(e.backgroundColor, NOTE_BACKGROUND), fillStyle: 'solid', roughness: 0, textAlign: e.textAlign === 'left' || e.textAlign === 'right' ? e.textAlign : 'center', verticalAlign: e.verticalAlign === 'top' || e.verticalAlign === 'bottom' ? e.verticalAlign : 'middle' } : {}),
       ...(legacy ? { width: Math.max(1, finite(e.width, 184)), height: Math.max(1, finite(e.height, 82)) } : {}),
       ...(e.type === 'text' && e.baseFontSize != null ? { baseFontSize: Math.max(16, Math.min(500, finite(e.baseFontSize, e.fontSize))) } : {}),
-      ...(['text', 'rectangle'].includes(e.type) && e.textAlign !== undefined ? { textAlign: ['center', 'right'].includes(e.textAlign) ? e.textAlign : 'left' as const } : {}),
-      ...(['text', 'rectangle'].includes(e.type) && e.verticalAlign !== undefined ? { verticalAlign: ['middle', 'bottom'].includes(e.verticalAlign) ? e.verticalAlign : 'top' as const } : {}),
+      ...(['text', 'rectangle', 'table'].includes(e.type) && e.textAlign !== undefined ? { textAlign: ['center', 'right'].includes(e.textAlign) ? e.textAlign : 'left' as const } : {}),
+      ...(['text', 'rectangle', 'table'].includes(e.type) && e.verticalAlign !== undefined ? { verticalAlign: ['middle', 'bottom'].includes(e.verticalAlign) ? e.verticalAlign : 'top' as const } : {}),
       ...(e.link !== undefined ? { link: safeTextLink(e.link) || null } : {}),
       ...(e.locked !== undefined ? { locked: e.locked === true } : {}),
       ...(e.type === 'image' ? { imageData: imageData as string, status: 'saved' as const, scale: [e.scale?.[0] === -1 ? -1 : 1, e.scale?.[1] === -1 ? -1 : 1] as [number, number] } : {}),
@@ -242,6 +255,11 @@ function importScene(raw: unknown, native = false): ImportResult {
     else if (Object.hasOwn(element, 'numberBlock')) delete element.numberBlock;
     if (native && type === 'text' && e.formulaText) element.formulaText = readFormulaText(e.formulaText);
     else if (Object.hasOwn(element, 'formulaText')) delete element.formulaText;
+    if (table) Object.assign(element, { table, width: total(table.columns), height: total(table.rows) });
+    else delete element.table;
+    const cell = native && type === 'text' && element.containerId ? readCellFormula(e.cell) : undefined;
+    if (cell) element.cell = cell;
+    else delete element.cell;
     if (legacy && typeof e.numberBlock?.label === 'string' && e.numberBlock.label.trim()) {
       legacyLabels.set(element, e.numberBlock.label.trim().slice(0, 100));
     }
@@ -251,7 +269,8 @@ function importScene(raw: unknown, native = false): ImportResult {
   for (const element of elements) { if (ids.has(element.id)) element.id = uid(); ids.add(element.id); }
   const names = new Set<string>();
   const blocks = elements.filter(isNumberBlock);
-  const reserved = new Set(blocks.map(block => block.numberBlock.name.toLowerCase()).filter(Boolean));
+  const tables = elements.filter(isTable);
+  const reserved = new Set([...blocks.map(block => block.numberBlock.name), ...tables.map(table => table.table.name)].map(name => name.toLowerCase()).filter(Boolean));
   const bodies = new Map(elements.flatMap(element => element.type === 'text' && element.containerId ? [[element.containerId, element] as const] : []));
   for (const block of blocks) {
     const data = block.numberBlock, { name } = data;
@@ -285,6 +304,11 @@ function importScene(raw: unknown, native = false): ImportResult {
     elements.push({ ...label, id, text: data.input || caption, width: Math.max(8, box.width - 32), height: style.fontSize * 1.25,
       angle: block.angle, containerId: block.id, verticalAlign: 'middle', frameId: block.frameId, groupIds: [...block.groupIds] });
   }
+  for (const table of tables) {
+    const { name } = table.table;
+    if (!name || names.has(name.toLowerCase())) table.table.name = assignTableName(reserved, name);
+    names.add(table.table.name.toLowerCase()); reserved.add(table.table.name.toLowerCase());
+  }
   for (const note of elements.filter(element => element.type === 'stickynote')) {
     const label = elements.find(element => element.type === 'text' && element.containerId === note.id);
     if (label) {
@@ -304,7 +328,7 @@ function importScene(raw: unknown, native = false): ImportResult {
     for (const key of ['startBinding', 'endBinding'] as const) {
       const binding = element[key]; if (binding === undefined) continue;
       const target = elements.find(target => target.id === binding?.elementId);
-      if (!binding || !target || !(['rectangle', 'ellipse', 'diamond', 'stickynote'].includes(target.type) || target.type === 'text' && !target.containerId)) { element[key] = null; continue; }
+      if (!binding || !target || !(['rectangle', 'ellipse', 'diamond', 'stickynote', 'table'].includes(target.type) || target.type === 'text' && !target.containerId)) { element[key] = null; continue; }
       const fixed = binding.fixedPoint;
       element[key] = { elementId: target.id, focus: finite(binding.focus), gap: Math.max(0, finite(binding.gap)),
         ...(Array.isArray(fixed) && fixed.length === 2 && fixed.every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1) ? { fixedPoint: [fixed[0], fixed[1]] as [number, number] } : {}) };
@@ -318,7 +342,9 @@ class History<T = Element[]> {
   index: number;
   constructor(elements: T = [] as unknown as T) { this.entries = [clone(elements)]; this.index = 0; }
   commit(elements: T) {
-    if (JSON.stringify(elements) === JSON.stringify(this.entries[this.index])) return;
+    // `linked` records changes made elsewhere; on its own it is not a change to this scene.
+    const own = (value: T) => JSON.stringify(value, (key, item) => key === 'linked' ? undefined : item);
+    if (own(elements) === own(this.entries[this.index])) return;
     this.entries.splice(this.index + 1);
     this.entries.push(clone(elements));
     if (this.entries.length > 100) this.entries.shift();
