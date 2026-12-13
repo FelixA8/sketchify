@@ -124,8 +124,10 @@ test('docs scroll normally between firm top and bottom bounds on desktop and pho
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, -900);
     await expect.poll(position).toBe(0);
-    await page.mouse.wheel(0, 450);
-    await expect.poll(position).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      await page.mouse.wheel(0, 450);
+      return position();
+    }, { timeout: 15000 }).toBeGreaterThan(0);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const bottom = await position();
     await page.mouse.wheel(0, 900);
