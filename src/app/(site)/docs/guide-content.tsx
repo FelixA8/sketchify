@@ -120,7 +120,7 @@ export const guideContent: Record<TopicId, readonly GuideSection[]> = {
       <p>Each page has its own canvas, background, view, and undo history for the current session. <strong>Save to file</strong> includes every page.</p>
     </> },
     { id: 'manage-layers', title: 'Find, move, hide, or lock a layer', body: <>
-      <p>Layers list the frontmost objects first. Select a row to select its object. Double-click a layer name to rename it, or use the eye and lock buttons to control visibility and editing. These controls apply to descendants as well.</p>
+      <p>Layers list the frontmost objects first. Click a layer name to rename it, or use the eye and lock buttons to control visibility and editing. These controls apply to descendants as well.</p>
       <p>Drag a layer near the top or bottom of another row to change stacking order. Drop it in the middle of a frame or group to move it inside. The layer menu also offers <strong>Move up</strong>, <strong>Move down</strong>, and <strong>Move to</strong>.</p>
       <figure>
         <Image src="/examples/pages-and-tabs.webp" width={440} height={415} alt="Sketchify’s Pages and layers sidebar with two project pages and their layer list" unoptimized />
@@ -165,9 +165,15 @@ export const guideContent: Record<TopicId, readonly GuideSection[]> = {
       <p>Use <code>+</code>, <code>-</code>, <code>*</code>, and <code>/</code> for arithmetic, parentheses for grouping, and percentage literals such as <code>10%</code>. Numeric comparisons <code>=</code>, <code>&lt;&gt;</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, and <code>&gt;=</code> return <code>1</code> for true and <code>0</code> for false.</p>
     </> },
     { id: 'use-references', title: 'Reference cells and canvas values', body: <>
-      <p>Use <code>A1</code> for a cell, <code>A1:A3</code> for a range, or <code>A:A</code> for a whole column in the current table. Outside that table, prefix the address with its formula name, such as <code>=SUM(budget.B2:B4)</code>. Click the formula name above a table to rename it. Addresses use the first row and column as <code>A1</code>.</p>
-      <p>For a canvas input, select a rectangle with a numeric label and choose <strong>Set formula name</strong> in Properties. Name it <code>price</code> and enter <code>25</code> in its label. A separate text box containing <code>=price*4</code> displays <strong>100</strong>. While editing a formula, you can also click an input object or drag over a range of cells to insert the reference.</p>
+      <p>Use <code>A1</code> for a cell, <code>A1:A3</code> for a range, or <code>A:A</code> for a whole column in the current table. Outside that table, prefix the address with its name, such as <code>=SUM(budget.B2:B4)</code>. Addresses use the first row and column as <code>A1</code>.</p>
+      <p>Names in formulas match the names in Layers. Click a layer name to edit it, or right-click the component name on the canvas and choose <strong>Set component name</strong>. For a canvas input, enter <code>25</code> in a rectangle’s label and name its layer <code>price</code>. A separate text box containing <code>=price*4</code> displays <strong>100</strong>. While editing a formula, you can also click an input object or drag over a range of cells to insert the reference.</p>
       <p className={styles.callout}>Keep whole-column totals outside the column they read. A formula that includes its own cell produces a circular reference.</p>
+    </> },
+    { id: 'reference-other-pages', title: 'Reference another page', body: <>
+      <p>Write the page name, <code>!</code>, then the address: <code>=Sales!B2</code> or <code>=SUM(Sales!A1:A3)</code>. Put names with spaces or punctuation in single quotes, such as <code>=&apos;Q1 Sales&apos;!B2</code>, and write an apostrophe inside a name twice.</p>
+      <p>If the other page has several tables, include the table name: <code>=Sales!table_2.B2</code>. Named values work the same way, as in <code>=Sales!price</code>. While typing a formula, choose a page from the suggestions to see its tables and named values.</p>
+      <p>Results stay current when the other page changes, and renaming a page updates the formulas that use it. Deleting a referenced page leaves those formulas with a missing reference. Page names must be different from each other, ignoring capitals.</p>
+      <p>Cells can be clicked to insert a reference only on the current page. Cutting a table and pasting it on another page does not move the references to it.</p>
     </> },
     { id: 'filter-and-format-results', title: 'Filter values and format results', body: <>
       <ExampleAmounts />

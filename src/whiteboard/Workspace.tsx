@@ -5,16 +5,28 @@ import { Icon } from './Icon';
 import { SelectDropdown } from './SelectDropdown';
 import { WorkspaceResize } from './WorkspaceResize';
 import { elementKey, layerAncestors, layerMembers, layerModel, type LayerNode } from './layers';
+import { NAME_LIMIT } from '../formulas';
+import { componentUsesFormulaName } from './number-session';
 
-function Rename({ value, label, save, close }: { value: string; label: string; save: (value: string) => void; close: () => void }) {
-  const input = useRef<HTMLInputElement>(null), canceled = useRef(false);
+function Rename({ value, label, maxLength = 100, save, close }: { value: string; label: string; maxLength?: number; save: (value: string) => string | void; close: () => void }) {
+  const input = useRef<HTMLInputElement>(null), finished = useRef(false);
   useLayoutEffect(() => { input.current?.focus(); input.current?.select(); }, []);
-  return <input ref={input} className="workspace-rename" aria-label={label} defaultValue={value} maxLength={100} autoComplete="off" spellCheck={false}
-    onBlur={event => { if (!canceled.current) save(event.currentTarget.value); close(); }}
+  const finish = (field: HTMLInputElement, keepInvalid = false) => {
+    if (finished.current) return;
+    if (field.value !== value && save(field.value) && keepInvalid) {
+      field.setAttribute('aria-invalid', 'true');
+      return;
+    }
+    finished.current = true;
+    close();
+  };
+  return <input ref={input} className="workspace-rename" aria-label={label} defaultValue={value} maxLength={maxLength} autoComplete="off" spellCheck={false}
+    onChange={event => event.currentTarget.removeAttribute('aria-invalid')}
+    onBlur={event => finish(event.currentTarget)}
     onKeyDown={event => {
       event.stopPropagation(); if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-      if (event.key === 'Escape') { event.preventDefault(); canceled.current = true; close(); }
+      if (event.key === 'Enter') { event.preventDefault(); finish(event.currentTarget, true); }
+      if (event.key === 'Escape') { event.preventDefault(); finished.current = true; close(); }
     }} />;
 }
 
@@ -89,6 +101,7 @@ function WorkspacePanel() {
     const inheritedHidden = ancestors.some(parent => s.layers[parent.key]?.hidden);
     const hidden = !!s.layers[node.key]?.hidden || inheritedHidden;
     const locked = inheritedLock || !!s.layers[node.key]?.locked || !!node.element?.locked;
+    const formulaName = editing === node.key && node.element && componentUsesFormulaName(node.element, s.elements);
     const siblings = node.parent ? model.nodes.get(node.parent)!.children : model.roots, index = siblings.indexOf(node);
     const rename = () => { if (!locked) { setMenu(null); setEditing(node.key); } };
     const select = (event: React.MouseEvent, reveal = false) => {
@@ -117,13 +130,21 @@ function WorkspacePanel() {
         }}>
         {node.children.some(listed) && <button className="workspace-icon branch-toggle" aria-label={`${collapsed.has(node.key) ? 'Expand' : 'Collapse'} ${node.name}`} aria-expanded={!collapsed.has(node.key)} onClick={() => toggle(node.key)}><span className={collapsed.has(node.key) ? '' : 'branch-open'}><Icon name="chevron" /></span></button>}
         <button className="workspace-icon layer-select" data-layer-select={node.key} aria-label={iconLabel} aria-pressed={selected} title={iconLabel} onKeyDown={event => layerKeys(event, node)} onClick={event => select(event, true)}><Icon name={node.group ? 'group' : node.element!.type} /></button>
-        {editing === node.key ? <Rename value={node.name} label="Layer name" save={value => run(a => a.workspace.renameLayer(node.key, value))} close={() => { setEditing(null); queueMicrotask(() => focusLayer(node.key)); }} /> : <button className="layer-name" title={node.name} onClick={event => select(event)}>{node.name}</button>}
+        {editing === node.key ? <Rename value={node.name} label="Layer name" maxLength={formulaName ? NAME_LIMIT : 100} save={value => {
+          let error = '';
+          run(a => { error = a.workspace.renameLayer(node.key, value); if (error) a.toast(error, true); });
+          return error;
+        }} close={() => { setEditing(null); queueMicrotask(() => focusLayer(node.key)); }} /> : <button className="layer-name" title={node.name} onClick={event => select(event)}
+          onContextMenu={event => { event.preventDefault(); setMenu(node.key); }}
+          onKeyDown={event => {
+            if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); setMenu(node.key); }
+          }}>{node.name}</button>}
         <button className="workspace-icon layer-control" aria-label={`${s.layers[node.key]?.hidden ? 'Show' : 'Hide'} ${node.name}`} aria-pressed={hidden} disabled={inheritedHidden} title={inheritedHidden ? 'Show its parent first' : hidden ? 'Show layer' : 'Hide layer'} onClick={() => run(a => a.workspace.toggleLayer(node.key, 'hidden'))}><Icon name={hidden ? 'eyeOff' : 'eye'} /></button>
         <button className="workspace-icon layer-control" aria-label={`${locked ? 'Unlock' : 'Lock'} ${node.name}`} aria-pressed={locked} disabled={inheritedLock} title={inheritedLock ? 'Unlock its parent first' : locked ? 'Unlock layer' : 'Lock layer'} onClick={() => run(a => a.workspace.toggleLayer(node.key, 'locked'))}><Icon name={locked ? 'lock' : 'unlock'} /></button>
         <button className="workspace-icon" aria-label={`Actions for ${node.name}`} aria-expanded={menu === node.key} onClick={() => setMenu(menu === node.key ? null : node.key)}><Icon name="more" /></button>
       </div>
       {menu === node.key && <div className="workspace-actions" aria-label={`Layer actions for ${node.name}`}>
-        <button disabled={locked} onClick={rename}>Rename</button>
+        <button className="workspace-set-name" disabled={locked} onClick={rename}>Set component name</button>
         <button disabled={locked || !index} onClick={() => run(a => a.workspace.moveLayer(node.key, siblings[index - 1].key, 'before'))}>Move up</button>
         <button disabled={locked || index === siblings.length - 1} onClick={() => run(a => a.workspace.moveLayer(node.key, siblings[index + 1].key, 'after'))}>Move down</button>
         <div className="workspace-move-to"><span>Move to</span>
@@ -165,7 +186,7 @@ function WorkspacePanel() {
             onDragEnd={() => { setDrag(null); setDrop(null); }}
             onDragOver={event => { if (drag?.kind === 'page' && drag.id !== page.id) { event.preventDefault(); setDrop({ id: page.id, position: s.pages.findIndex(page => page.id === drag.id) < index ? 'after' : 'before' }); } }}
             onDrop={event => { if (drag?.kind === 'page') { event.preventDefault(); event.stopPropagation(); run(a => a.workspace.reorderPage(drag.id, page.id)); setDrag(null); setDrop(null); } }}>
-            {editing === `p:${page.id}` ? <Rename value={page.name} label="Page name" save={value => run(a => a.workspace.renamePage(page.id, value))} close={() => setEditing(null)} /> : <button className="page-select" aria-current={s.activePageId === page.id ? 'page' : undefined} onClick={() => { setMenu(null); run(a => a.workspace.switchPage(page.id)); }} onDoubleClick={() => { setMenu(null); setEditing(`p:${page.id}`); }}>{page.name}</button>}
+            {editing === `p:${page.id}` ? <Rename value={page.name} label="Page name" save={value => run(a => { const error = a.workspace.renamePage(page.id, value); if (error) a.toast(error, true); })} close={() => setEditing(null)} /> : <button className="page-select" aria-current={s.activePageId === page.id ? 'page' : undefined} onClick={() => { setMenu(null); run(a => a.workspace.switchPage(page.id)); }} onDoubleClick={() => { setMenu(null); setEditing(`p:${page.id}`); }}>{page.name}</button>}
             <button className="workspace-icon" aria-label={`Page actions for ${page.name}`} aria-expanded={menu === `p:${page.id}`} onClick={() => setMenu(menu === `p:${page.id}` ? null : `p:${page.id}`)}><Icon name="more" /></button>
           </div>
           {menu === `p:${page.id}` && <div className="workspace-actions" aria-label={`Page actions for ${page.name}`}>

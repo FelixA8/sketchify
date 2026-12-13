@@ -39,6 +39,8 @@ export const icons: Record<string, string> = {
   redo: '<path d="m16 4 5 5-5 5m5-5H11a7 7 0 0 0 0 14" transform="translate(-1 -2)"/>',
   fit: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 8a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 3M12 17h.01"/>',
+  book: '<path d="M12 6c-2-1.5-5-2-9-1v14c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Zm0 0v14"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 16h8"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   open: '<path d="M3 18V5h7l2 3h9v3M3 20l4-9h15l-4 9Z"/>',
   save: '<path d="M4 3h13l4 4v14H3V3Zm3 0v7h10V3M7 21v-7h10v7"/>',

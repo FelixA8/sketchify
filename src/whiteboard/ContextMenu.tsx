@@ -11,6 +11,7 @@ export function ContextMenu() {
   const { state: s, run } = useBoard(), menu = useRef<HTMLElement>(null);
   const selected = selectionWithChildren(s.elements, s.selected);
   const { locked } = layerModel(s.elements, s.layers);
+  const componentId = s.contextMenu?.componentId;
   const hasSelection = selected.length > 0, editable = hasSelection && selected.every(element => !locked.has(element.id));
   const boundText = s.elements.some(element => element.type === 'text' && element.containerId && !element.locked && selected.some(parent => parent.id === element.id || parent.id === element.containerId));
   const command = useSyncExternalStore(subscribePlatform, commandKey, serverCommandKey);
@@ -26,6 +27,7 @@ export function ContextMenu() {
     [['backward', 'Send backward', `${command}[`, editable], ['forward', 'Bring forward', `${command}]`, editable], ['back', 'Send to back', `${command}${option}[`, editable], ['front', 'Bring to front', `${command}${option}]`, editable]],
     [['flip-horizontal', 'Flip horizontal', 'Shift+h', editable], ['flip-vertical', 'Flip vertical', 'Shift+v', editable]],
     [['object-link', selected.some(element => element.link) ? 'Edit link' : 'Add link', `${command}k`, editable], ['copy-object-link', 'Copy link to object', undefined, selected.length === 1]],
+    ...(componentId ? [[['component-name', 'Set component name', undefined, !locked.has(componentId)]] satisfies [string, string, string?, boolean?][]] : []),
     [['duplicate', 'Duplicate', `${command}d`, editable], ['lock', hasSelection && selected.every(element => locked.has(element.id)) ? 'Unlock' : 'Lock', `${command}Shift+l`, hasSelection]],
     [['delete', 'Delete', 'Delete', editable]],
   ];

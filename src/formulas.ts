@@ -4,7 +4,11 @@ import { compare, comparisonPattern, finiteResult, numericFunctions, wildcardMat
 import { cellAddress, cellId, columnIndex, columnName, covered, indexOfKey, isCellText, isTable, keyAt, parseCellId, type CellIndex, type Table } from './table';
 
 // Table references target a cell id; ranges also carry the id of the opposite corner.
-export interface FormulaReference { start: number; end: number; targetId: string | null; endId?: string }
+// `pageId` is set when the reference was written with a page name, such as `Sales!B2`.
+export interface FormulaReference { start: number; end: number; targetId: string | null; endId?: string; pageId?: string }
+export interface FormulaPage { id: string; name: string; elements: Element[] }
+/** The pages a formula can name. `pageId` is the page whose formulas are being read. */
+export interface Workbook { pageId: string; pages: FormulaPage[] }
 export interface CellFormula { input: string; references: FormulaReference[]; format?: ResultFormat }
 export const RESULT_CURRENCIES = ['USD', 'EUR', 'GBP', 'IDR'] as const;
 export type ResultStyle = 'number' | 'percent' | typeof RESULT_CURRENCIES[number];
@@ -35,7 +39,22 @@ export function formulaNames(elements: Element[], exclude?: string) {
 const identifier = /[a-z][a-z0-9_]*/iy;
 const functionIdentifier = /[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*(?=\s*\()/iy;
 const cell = '[a-z]{1,3}[1-9]\\d{0,3}';
-const address = new RegExp(`(?:#REF|(?:[a-z][a-z0-9_]*\\.)?(?:${cell}(?::${cell})?|[a-z]{1,3}:[a-z]{1,3}))(?![a-z0-9_]|\\s*\\()`, 'iy');
+const cells = `(?:${cell}(?::${cell})?|[a-z]{1,3}:[a-z]{1,3})`;
+const sheet = "(?:'(?:[^'\\r\\n]|'')*'|[a-z_][a-z0-9_]*)!";
+const address = new RegExp(`(?:#REF|(?:${sheet})?(?:[a-z][a-z0-9_]*\\.)?${cells}|${sheet}[a-z][a-z0-9_]*)(?![a-z0-9_]|\\s*\\()`, 'iy');
+const sheetPrefix = /^(?:'((?:[^']|'')*)'|([a-z_][a-z0-9_]*))!/i;
+const spansRange = (text: string) => text.replace(sheetPrefix, '').includes(':');
+export const quoteSheet = (name: string) => /^[a-z_][a-z0-9_]*$/i.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
+/** The page a name stands for. A name shared by several pages stands for none. */
+function findPage(book: Workbook | undefined, name: string) {
+  const matches = book?.pages.filter(page => page.name.toLowerCase() === name.toLowerCase());
+  return matches?.length === 1 ? matches[0] : undefined;
+}
+export const referencesOf = (element: Element): FormulaReference[] => [
+  ...element.numberBlock?.references ?? [], ...element.cell?.references ?? [], ...element.formulaText?.references ?? [],
+];
+export const usesOtherPages = (elements: Element[], pageId: string) =>
+  elements.some(element => referencesOf(element).some(ref => ref.pageId !== undefined && ref.pageId !== pageId));
 const decimal = /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?/iy;
 const literal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i;
 const quoted = /"(?:[^"\r\n]|"")*"(?!")/y;
@@ -129,14 +148,26 @@ function bindCells(text: string, tables: Table[], owner?: string): { targetId: s
   return { targetId: columnId(table, indexes[0].column), endId: columnId(table, indexes[1].column) };
 }
 
-export function bindFormula(input: string, elements: Element[], previous: FormulaReference[] = [], owner?: string): FormulaReference[] {
-  const byName = new Map(elements.filter(isNumberBlock).map(block => [block.numberBlock.name.toLowerCase(), block.id]));
+export function bindFormula(input: string, elements: Element[], previous: FormulaReference[] = [], owner?: string, book?: Workbook): FormulaReference[] {
+  const namesIn = (scope: Element[]) => new Map(scope.filter(isNumberBlock).map(block => [block.numberBlock.name.toLowerCase(), block.id]));
+  const byName = namesIn(elements);
   const byStart = new Map(previous.map(ref => [ref.start, ref]));
   const tables = tablesOf(elements);
   return referenceTokens(input).map(token => {
-    const end = token.start + token.text.length, known = byStart.get(token.start);
-    if (known?.end === end) return { start: token.start, end, targetId: known.targetId, ...(known.endId ? { endId: known.endId } : {}) };
-    return { start: token.start, end, ...(bindCells(token.text, tables, owner) ?? { targetId: byName.get(token.text.toLowerCase()) ?? null }) };
+    const start = token.start, end = start + token.text.length, known = byStart.get(start);
+    const qualified = sheetPrefix.exec(token.text);
+    // A page name that did not resolve is tried again, in case the page exists now.
+    if (known?.end === end && (known.targetId || !qualified)) {
+      return { start, end, targetId: known.targetId, ...(known.endId ? { endId: known.endId } : {}), ...(known.pageId !== undefined ? { pageId: known.pageId } : {}) };
+    }
+    if (!qualified) return { start, end, ...(bindCells(token.text, tables, owner) ?? { targetId: byName.get(token.text.toLowerCase()) ?? null }) };
+    const page = findPage(book, qualified[1]?.replace(/''/g, "'") ?? qualified[2]);
+    if (!page) return { start, end, targetId: null };
+    const scope = page.id === book!.pageId ? elements : page.elements, rest = token.text.slice(qualified[0].length);
+    const scoped = tablesOf(scope);
+    // Without a table name, the page must have exactly one table.
+    const bound = bindCells(rest, scoped, scoped.length === 1 ? scoped[0].id : undefined) ?? { targetId: namesIn(scope).get(rest.toLowerCase()) ?? null };
+    return bound.targetId ? { start, end, ...bound, pageId: page.id } : { start, end, targetId: null };
   });
 }
 
@@ -157,15 +188,33 @@ function cellReferenceText(ref: FormulaReference, tables: Map<string, Table>, ow
   return (table.id === owner ? '' : table.table.name + '.') + parts.join(':');
 }
 
-export function editFormula(input: string, references: FormulaReference[], elements: Element[], owner?: string) {
+/** Respells a reference written with a page name. Without the pages, the text stays as typed. */
+function pageReferenceText(ref: FormulaReference, typed: string, elements: Element[], book?: Workbook) {
+  if (!book || !ref.targetId) return typed;
+  const cellTarget = !!parseCellId(ref.targetId), page = book.pages.find(page => page.id === ref.pageId);
+  if (!page) return cellTarget ? '#REF' : typed;
+  const scope = page.id === book.pageId ? elements : page.elements;
+  if (!cellTarget) {
+    const block = scope.filter(isNumberBlock).find(block => block.id === ref.targetId);
+    return block ? quoteSheet(page.name) + '!' + block.numberBlock.name : typed;
+  }
+  const tables = tablesOf(scope);
+  // The table name is left out when the page has one table, unless it was typed.
+  const sole = tables.length === 1 && !typed.replace(sheetPrefix, '').includes('.') ? tables[0].id : undefined;
+  const address = cellReferenceText(ref, new Map(tables.map(table => [table.id, table])), sole);
+  return address === '#REF' ? address : quoteSheet(page.name) + '!' + address;
+}
+
+export function editFormula(input: string, references: FormulaReference[], elements: Element[], owner?: string, book?: Workbook) {
   const names = new Map(elements.filter(isNumberBlock).map(block => [block.id, block.numberBlock.name]));
   const tables = new Map(tablesOf(elements).map(table => [table.id, table]));
   let text = '', offset = 0;
   const updated = references.map(ref => {
     text += input.slice(offset, ref.start);
-    const start = text.length;
-    text += ref.targetId && parseCellId(ref.targetId) ? cellReferenceText(ref, tables, owner)
-      : (ref.targetId && names.get(ref.targetId)) || input.slice(ref.start, ref.end);
+    const start = text.length, typed = input.slice(ref.start, ref.end);
+    text += ref.pageId !== undefined ? pageReferenceText(ref, typed, elements, book)
+      : ref.targetId && parseCellId(ref.targetId) ? cellReferenceText(ref, tables, owner)
+        : (ref.targetId && names.get(ref.targetId)) || typed;
     offset = ref.end;
     return { ...ref, start, end: text.length };
   });
@@ -189,7 +238,8 @@ export function readFormulaReferences(value: unknown): FormulaReference[] {
   const ranges = new Map<number, FormulaReference>();
   if (Array.isArray(value)) for (const ref of value) {
     if (ref && Number.isInteger(ref.start) && Number.isInteger(ref.end) && (ref.targetId === null || typeof ref.targetId === 'string' && ref.targetId.length <= 256)
-      && (ref.endId === undefined || typeof ref.endId === 'string' && ref.endId.length <= 256)) ranges.set(ref.start, ref);
+      && (ref.endId === undefined || typeof ref.endId === 'string' && ref.endId.length <= 256)
+      && (ref.pageId === undefined || typeof ref.pageId === 'string' && ref.pageId.length <= 256)) ranges.set(ref.start, ref);
   }
   return [...ranges.values()];
 }
@@ -237,6 +287,9 @@ export function formulaErrorMessage(result: Extract<FormulaResult, { error: Form
     dependency: 'Fix the referenced block first.',
     range: 'Use smaller numbers.',
   };
+  if (result.error === 'missing' && result.reference?.includes('!')) {
+    return description + '. Check the page name, and name the table if that page has more than one.';
+  }
   return description + '. ' + action[result.error];
 }
 
@@ -324,7 +377,7 @@ class FormulaParser {
     if (item.kind === 'name') {
       if (!this.take('(')) {
         const bound = this.bindings.get(item.start);
-        if (bound?.endId || item.text.includes(':')) throw new Error('A range needs a function.');
+        if (bound?.endId || spansRange(item.text)) throw new Error('A range needs a function.');
         return { kind: 'reference', name: item.text, targetId: bound?.targetId ?? null };
       }
       return this.call(item.text.toUpperCase());
@@ -354,7 +407,7 @@ class FormulaParser {
   }
   private argument(allowRange: boolean): Expression {
     const item = this.items[this.position], bound = item && this.bindings.get(item.start);
-    if (allowRange && item?.kind === 'name' && (bound?.endId || item.text.includes(':'))) return this.range();
+    if (allowRange && item?.kind === 'name' && (bound?.endId || spansRange(item.text))) return this.range();
     return this.expression(0);
   }
   private range(size?: RangeSize): RangeExpression {
@@ -534,8 +587,7 @@ function cycleMembers(edges: Map<string, string[]>, order: string[]) {
 }
 
 /** Lists the cells inside a range, following the current order of rows and columns. */
-function rangeExpander(elements: Element[]): RangeExpander {
-  const tables = new Map(tablesOf(elements).map(table => [table.id, table.table]));
+function rangeExpander(tables: ReadonlyMap<string, Table['table']>): RangeExpander {
   return (ref, size) => {
     const from = ref.targetId ? parseCellId(ref.targetId) : undefined, to = ref.endId ? parseCellId(ref.endId) : from;
     if (!from || !to || to.tableId !== from.tableId) return null;
@@ -559,15 +611,15 @@ function rangeExpander(elements: Element[]): RangeExpander {
 }
 
 type Source = NumberBlockData | FormulaTextData | CellFormula | string;
+type Localize = (ref: FormulaReference) => FormulaReference;
 const formulaCache = new WeakMap<Element[], ReadonlyMap<string, FormulaResult>>();
-const pageContexts = new WeakMap<ReadonlyMap<string, FormulaResult>, { expand: RangeExpander; cellText: Map<string, string> }>();
+const pageContexts = new WeakMap<ReadonlyMap<string, FormulaResult>, { expand: RangeExpander; cellText: Map<string, string>; localize?: Localize }>();
 let lastInputs: Map<string, unknown> | undefined;
 let lastResults: ReadonlyMap<string, FormulaResult> | undefined;
+let lastWorkbook: { key: string; scopes: Element[][]; results: ReadonlyMap<string, FormulaResult> } | undefined;
 
-export function pageFormulaResults(elements: Element[]): ReadonlyMap<string, FormulaResult> {
-  const cacheable = Object.isFrozen(elements);
-  const cached = cacheable && formulaCache.get(elements);
-  if (cached) return cached;
+/** Everything on one page that a formula can read. */
+function pageSources(elements: Element[]) {
   const blocks = new Map<string, Source>();
   const rectangles = new Set<string>();
   for (const element of elements) if (isNumberBlock(element)) {
@@ -584,13 +636,54 @@ export function pageFormulaResults(elements: Element[]): ReadonlyMap<string, For
     if (element.cell) blocks.set(element.id, element.cell);
     else if (element.text.trim()) blocks.set(element.id, element.text);
   }
+  return { blocks, tables };
+}
+
+/** The current page, then every page its formulas reach, directly or through another page. */
+function reachedPages(elements: Element[], book: Workbook) {
+  const reached = [{ id: book.pageId, elements }], seen = new Set([book.pageId]);
+  for (let index = 0; index < reached.length; index++) {
+    for (const element of reached[index].elements) for (const { pageId } of referencesOf(element)) {
+      if (pageId === undefined || seen.has(pageId)) continue;
+      seen.add(pageId);
+      const page = book.pages.find(page => page.id === pageId);
+      if (page) reached.push(page);
+    }
+  }
+  return reached;
+}
+
+/**
+ * Results for the current page, keyed by element id. When formulas name other pages, the cells
+ * read from those pages are included too, keyed by `pageId/elementId`.
+ */
+export function pageFormulaResults(elements: Element[], book?: Workbook): ReadonlyMap<string, FormulaResult> {
+  const spanning = !!book && usesOtherPages(elements, book.pageId);
+  const scopes = spanning ? reachedPages(elements, book) : [{ id: book?.pageId ?? '', elements }];
+  const cacheable = scopes.every(scope => Object.isFrozen(scope.elements));
+  const key = JSON.stringify(scopes.map(scope => scope.id));
+  if (cacheable && spanning && lastWorkbook?.key === key && lastWorkbook.scopes.every((scope, index) => scope === scopes[index].elements)) return lastWorkbook.results;
+  const cached = !spanning && cacheable && formulaCache.get(elements);
+  if (cached) return cached;
+  const prefix = (pageId: string) => !book || pageId === book.pageId ? '' : pageId + '/';
+  // Points a reference written on `from` at its key in the combined results.
+  const localizer = (from: string): Localize => ref => {
+    const start = prefix(ref.pageId ?? from);
+    return start ? { ...ref, targetId: ref.targetId && start + ref.targetId, ...(ref.endId ? { endId: start + ref.endId } : {}) } : ref;
+  };
+  const blocks = new Map<string, Source>(), tables = new Map<string, Table['table']>(), origins = new Map<string, string>();
+  for (const scope of scopes) {
+    const start = prefix(scope.id), sources = pageSources(scope.elements);
+    for (const [id, source] of sources.blocks) { blocks.set(start + id, source); origins.set(start + id, scope.id); }
+    for (const [id, table] of sources.tables) tables.set(start + id, table);
+  }
   const inputs = new Map<string, unknown>([...blocks, ...tables]);
-  if (cacheable && lastInputs && lastResults && lastInputs.size === inputs.size && [...inputs].every(([id, data]) => lastInputs!.get(id) === data)) {
+  if (!spanning && cacheable && lastInputs && lastResults && lastInputs.size === inputs.size && [...inputs].every(([id, data]) => lastInputs!.get(id) === data)) {
     formulaCache.set(elements, lastResults);
     return lastResults;
   }
   const expressions = new Map<string, Expression>(), results = new Map<string, FormulaResult>(), edges = new Map<string, string[]>();
-  const expand = rangeExpander(elements);
+  const expand = rangeExpander(tables);
   const cellText = new Map<string, string>();
   for (const [tableId, data] of tables) for (let row = 0; row < data.rows.length; row++) for (let column = 0; column < data.columns.length; column++) {
     const id = cellId(tableId, keyAt(data, row, column));
@@ -614,7 +707,8 @@ export function pageFormulaResults(elements: Element[]): ReadonlyMap<string, For
       continue;
     }
     try {
-      const expression = new FormulaParser(tokens(data.input), data.references, expand).parse();
+      const references = data.references.map(localizer(origins.get(id)!));
+      const expression = new FormulaParser(tokens(data.input), references, expand).parse();
       expressions.set(id, expression);
       const dependencies = new Set<string>();
       for (const target of expressionInputs(expression)) if (blocks.has(target)) dependencies.add(target);
@@ -625,8 +719,9 @@ export function pageFormulaResults(elements: Element[]): ReadonlyMap<string, For
   for (const id of cycleMembers(edges, order)) results.set(id, { error: 'cycle' });
   const context = { results, cellText };
   for (const id of order) if (!results.has(id)) results.set(id, evaluate(expressions.get(id)!, context));
-  pageContexts.set(results, { expand, cellText });
-  if (cacheable) {
+  pageContexts.set(results, { expand, cellText, ...(book ? { localize: localizer(book.pageId) } : {}) });
+  if (cacheable && spanning) lastWorkbook = { key, scopes: scopes.map(scope => scope.elements), results };
+  else if (cacheable) {
     lastInputs = inputs; lastResults = results; formulaCache.set(elements, results);
   }
   return results;
@@ -639,7 +734,8 @@ const resultFormats = new Map<string, Intl.NumberFormat>();
 export function evaluateFormula(input: string, references: FormulaReference[], results: ReadonlyMap<string, FormulaResult>): FormulaResult {
   try {
     const page = pageContexts.get(results);
-    return evaluate(new FormulaParser(tokens(input), references, page?.expand).parse(), { results, cellText: page?.cellText });
+    const local = page?.localize ? references.map(page.localize) : references;
+    return evaluate(new FormulaParser(tokens(input), local, page?.expand).parse(), { results, cellText: page?.cellText });
   } catch { return { error: 'syntax' }; }
 }
 

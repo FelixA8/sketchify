@@ -1,6 +1,5 @@
 // Table commands: cell selection, structure changes, merges, styling and spreadsheet text.
 import { createElement, uid } from '../scene';
-import { rewriteReferences } from '../formula-text';
 import { assignTableName, formulaNames, validFormulaName, type FormulaReference } from '../formulas';
 import { cellTextBox } from '../bound-text';
 import {
@@ -31,12 +30,12 @@ export function activeCells(s: State): ActiveCells | undefined {
   return { table, anchor, focus, range: cellRange(table.table, anchor, focus) };
 }
 
-/** Runs `visit` on every formula reference on the page. */
-function forEachReference(elements: Element[], visit: (ref: FormulaReference) => void) {
+const REFERENCE_FIELDS = ['numberBlock', 'cell', 'formulaText'] as const;
+
+/** Runs `visit` on every formula reference held by these elements. */
+function forEachReference(elements: Element[], visit: (ref: FormulaReference, element: Element, field: typeof REFERENCE_FIELDS[number], index: number) => void) {
   for (const element of elements) {
-    element.numberBlock?.references.forEach(visit);
-    element.cell?.references.forEach(visit);
-    element.formulaText?.references.forEach(visit);
+    for (const field of REFERENCE_FIELDS) element[field]?.references.forEach((ref, index) => visit(ref, element, field, index));
   }
 }
 
@@ -132,7 +131,7 @@ export class TableSession {
   private finishStructure(tableId: string) {
     const table = this.table(tableId)!;
     syncTableSize(table);
-    rewriteReferences(this.app.state.elements);
+    this.app.respellPages();
     this.app.commit();
   }
 
@@ -172,7 +171,8 @@ export class TableSession {
       const row = cell.rowId === '*' ? -1 : data.rows.findIndex(item => item.id === cell.rowId);
       return { row, column: data.columns.findIndex(item => item.id === cell.columnId), id: cell };
     };
-    forEachReference(this.app.state.elements, ref => {
+    const s = this.app.state;
+    const shrink = (ref: FormulaReference) => {
       if (!ref.endId || !ref.targetId) return;
       for (const key of ['targetId', 'endId'] as const) {
         const end = position(ref[key]!), other = position(ref[key === 'targetId' ? 'endId' : 'targetId']!);
@@ -183,6 +183,15 @@ export class TableSession {
         if (!next || next.id === track.id) continue;
         const { rowId, columnId } = end.id;
         ref[key] = cellId(table.id, `${axis === 'row' ? next.id : rowId}.${axis === 'column' ? next.id : columnId}`);
+      }
+    };
+    forEachReference(s.elements, ref => { if (ref.pageId === undefined || ref.pageId === s.activePageId) shrink(ref); });
+    for (const page of s.pages) if (page.id !== s.activePageId) forEachReference(page.elements, (ref, element, field, index) => {
+      if (ref.pageId !== s.activePageId) return;
+      const from = { targetId: ref.targetId, endId: ref.endId };
+      shrink(ref);
+      if (ref.targetId !== from.targetId || ref.endId !== from.endId) {
+        this.app.linked.push({ pageId: page.id, elementId: element.id, field, index, from, to: { targetId: ref.targetId, endId: ref.endId } });
       }
     });
   }
@@ -387,7 +396,7 @@ export class TableSession {
     if (formulaNames(a.state.elements, table.id).has(name.toLowerCase())) return 'That formula name is already in use on this page.';
     if (table.table.name === name) return '';
     table.table.name = name;
-    rewriteReferences(a.state.elements);
+    a.respellPages();
     a.state.projectId ??= uid();
     a.commit();
     return '';

@@ -1,10 +1,17 @@
 import { importScene, uid } from '../scene';
 import type { Element, Point } from '../types';
+import { isNumberBlock, type Workbook } from '../formulas';
+import { clearLayerName } from './layers';
 import type { State } from './store';
 
 export interface LayerSettings { name?: string; hidden?: boolean; locked?: boolean }
 export type Layers = Record<string, LayerSettings>;
-export interface PageScene { elements: Element[]; layers: Layers }
+/** A change one page made to a reference on another page, so undo and redo can carry it along. */
+export interface ReferencePatch {
+  pageId: string; elementId: string; field: 'cell' | 'numberBlock' | 'formulaText'; index: number;
+  from: { targetId: string | null; endId?: string }; to: { targetId: string | null; endId?: string };
+}
+export interface PageScene { elements: Element[]; layers: Layers; linked?: ReferencePatch[] }
 export interface CanvasPage extends PageScene { id: string; name: string; background: string; pan: Point; zoom: number }
 export interface Project { type: 'sketchify'; version: 1; projectId?: string; name: string; activePageId: string; pages: CanvasPage[] }
 
@@ -14,6 +21,8 @@ export function blankPage(name = 'Page 1', id = uid()): CanvasPage {
 export function projectPages(s: State): CanvasPage[] {
   return s.pages.map(page => page.id === s.activePageId ? { ...page, elements: s.elements, layers: s.layers, background: s.background, pan: s.pan, zoom: s.zoom } : page);
 }
+/** The pages formulas can name, seen from one of them. */
+export const workbook = (s: State, pageId = s.activePageId): Workbook => ({ pageId, pages: projectPages(s) });
 export function projectData(s: State): Project {
   return { type: 'sketchify', version: 1, ...(s.projectId ? { projectId: s.projectId } : {}), name: s.name, activePageId: s.activePageId, pages: projectPages(s) };
 }
@@ -41,6 +50,7 @@ export function readProject(raw: unknown): { project: Project; skipped: number }
       if (!value || typeof value !== 'object' || ['__proto__', 'constructor', 'prototype'].includes(key)) continue;
       layers[key] = { ...(typeof value.name === 'string' ? { name: value.name.slice(0, 100) } : {}), ...(value.hidden === true ? { hidden: true } : {}), ...(value.locked === true ? { locked: true } : {}) };
     }
+    for (const element of result.elements) if (isNumberBlock(element) || element.table) clearLayerName(layers, element.id);
     const pan = page.pan as Point | undefined;
     return { id, name: typeof page.name === 'string' && page.name.trim() ? page.name.slice(0, 100) : `Page ${index + 1}`, elements: result.elements, layers,
       background: typeof page.background === 'string' && /^#[\da-f]{6}$/i.test(page.background) ? page.background : '#ffffff',

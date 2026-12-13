@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { NAME_LIMIT, RESULT_CURRENCIES, displayNumber, editFormula, formatFormulaResult, formulaErrorMessage, isNumberBlock, pageFormulaResults, type ResultStyle } from '../formulas';
+import { RESULT_CURRENCIES, displayNumber, editFormula, formatFormulaResult, formulaErrorMessage, isNumberBlock, pageFormulaResults, type ResultStyle } from '../formulas';
 import { editFormulaText, inlineFormulas, singleFormulaInput } from '../formula-text';
 import type { Element } from '../types';
 import { useBoard } from './context';
 import { layerModel } from './layers';
+import { workbook } from './project';
+import { parseCellId } from '../table';
 import { formulaSuggestions, referenceName } from './number-session';
 import { Icon } from './Icon';
 
@@ -30,7 +32,7 @@ export function FormulaSuggestions() {
     {!!suggestions.length && <ul className="number-options" id="formula-options" role="listbox" aria-label="Formula references">
       {suggestions.map((item, i) => <li ref={i === active ? option : undefined} key={item.id} id={`formula-option-${i}`}
         role="option" aria-selected={i === active} onClick={() => run(a => a.numbers.pick(item))}>
-        <code>{referenceName(item)}</code>
+        <code>{'label' in item ? item.label : referenceName(item)}</code>
         {hidden.has(item.id) && <span>Hidden</span>}
       </li>)}
     </ul>}
@@ -70,59 +72,39 @@ function FormulaActions() {
   </>;
 }
 
-function TextFormulaName({ item, locked }: { item: Element; locked: boolean }) {
-  const { run } = useBoard();
-  const [open, setOpen] = useState(false), [error, setError] = useState('');
-  const field = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => { if (open) { field.current?.focus(); field.current?.select(); } }, [open]);
-  function close() { setOpen(false); setError(''); }
-  if (!open) return <button type="button" className="action-button" disabled={locked} onClick={() => setOpen(true)}>{item.numberBlock ? 'Rename formula name' : 'Set formula name'}</button>;
-  return <form className="formula-name-form" onSubmit={event => {
-    event.preventDefault();
-    run(a => {
-      const target = a.state.elements.find(element => element.id === item.id);
-      if (!target) { close(); return; }
-      const error = a.numbers.rename(target, field.current?.value.trim() || '');
-      if (error) setError(error); else close();
-    });
-  }} onKeyDown={event => {
-    if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); }
-  }}>
-    <label>Formula name <input ref={field} type="text" defaultValue={item.numberBlock?.name ?? ''} maxLength={NAME_LIMIT}
-      autoComplete="off" autoCapitalize="none" spellCheck={false} aria-invalid={!!error || undefined} /></label>
-    <button type="submit" className="action-button">Save name</button>
-    {error && <p role="alert">{error}</p>}
-  </form>;
-}
-
 export function NumberProperties({ item }: { item: Element }) {
-  const { state: s, run } = useBoard();
+  const { state: s } = useBoard();
   const layers = layerModel(s.elements, s.layers), data = item.numberBlock;
-  const locked = layers.locked.has(item.id);
   const label = item.type === 'rectangle' ? s.elements.find(element => element.type === 'text' && element.containerId === item.id) : item;
-  const template = label?.formulaText && editFormulaText(label.formulaText, s.elements);
+  const book = workbook(s);
+  const template = label?.formulaText && editFormulaText(label.formulaText, s.elements, book);
   const inline = singleFormulaInput(template);
-  const result = data && (inline ?? data).input ? pageFormulaResults(s.elements).get(item.id) : undefined;
+  const result = data && (inline ?? data).input ? pageFormulaResults(s.elements, book).get(item.id) : undefined;
   const source = template ? { input: template.source.text, references: template.references }
-    : data?.input.startsWith('=') ? editFormula(data.input, data.references, s.elements) : undefined;
+    : data?.input.startsWith('=') ? editFormula(data.input, data.references, s.elements, undefined, book) : undefined;
   const expressions = template ? inlineFormulas(template.source.text).map(({ start, end }) => template.source.text.slice(start, end))
     : source ? [source.input] : [];
   const targets = new Set(s.elements.filter(isNumberBlock).map(element => element.id));
-  const issues = new Set(source?.references.flatMap(({ targetId, start, end }) => {
+  const issues = new Set(source?.references.flatMap(({ targetId, pageId, start, end }) => {
     const name = source.input.slice(start, end);
+    if (pageId !== undefined && pageId !== s.activePageId) {
+      const page = book.pages.find(page => page.id === pageId), cell = targetId && parseCellId(targetId);
+      return page?.elements.some(element => element.id === (cell ? cell.tableId : targetId)) ? [] : [`${name} (missing)`];
+    }
     if (!targetId || !targets.has(targetId)) return [`${name} (missing)`];
     return layers.hidden.has(targetId) ? [`${name} (hidden)`] : [];
   }));
+  if (!result && !expressions.length && !issues.size) return null;
+  const error = result && 'error' in result ? formulaErrorMessage(result) : undefined;
   return <div className="prop-section number-properties">
-    {data && <span className="prop-label">Formula name <code>{data.name}</code></span>}
-    {result && isNumberBlock(item) && <p role="status" aria-label={data?.name + ' result'}>{'error' in result
-      ? formulaErrorMessage(result) : inline ? formatFormulaResult(result, inline.format) : displayNumber(item, result)}</p>}
+    {result && isNumberBlock(item) && <p role="status" aria-label={data?.name + ' result'} className={error ? 'error-message' : 'formula-result'}>
+      {error ? <><span className="error-message-icon" aria-hidden="true">!</span><span>{error}</span></>
+        : inline ? formatFormulaResult(result, inline.format) : displayNumber(item, result)}
+    </p>}
     {!!expressions.length && <dl className="formula-source">
       <dt className="prop-label">{expressions.length === 1 ? 'Formula' : 'Formulas'}</dt>
       {expressions.map((expression, index) => <dd key={index}><code>{expression}</code></dd>)}
     </dl>}
     {!!issues.size && <ul className="formula-source-status" aria-label="Reference status">{[...issues].map(issue => <li key={issue}>{issue}</li>)}</ul>}
-    {item.type === 'text' ? (data || !template || inline) && <TextFormulaName item={item} locked={locked} />
-      : !data && <button type="button" className="action-button" disabled={locked} onClick={() => run(a => a.editFrameName(item.id))}>Set formula name</button>}
   </div>;
 }

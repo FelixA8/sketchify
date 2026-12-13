@@ -111,11 +111,11 @@ test('cancelling an Alt-drag removes the formula copy and restores selection and
   const startCopy = (pointerType = 'mouse') => {
     app.dispatch(app.canvas, 'pointerdown', { ...start, pointerType, altKey: true });
     app.dispatch(app.canvas, 'pointermove', { ...end, pointerType, altKey: true });
-    assert.equal(app.document.querySelector('.number-properties code').textContent, 'total_2');
+    assert.equal(app.document.querySelector('.number-properties [role="status"]').getAttribute('aria-label'), 'total_2 result');
   };
   const assertCancelled = () => {
     assert.deepEqual(app.scene(), before);
-    assert.equal(app.document.querySelector('.number-properties code').textContent, 'total');
+    assert.equal(app.document.querySelector('.number-properties [role="status"]').getAttribute('aria-label'), 'total result');
     assert.equal(app.get('undo-button').disabled, true);
   };
 

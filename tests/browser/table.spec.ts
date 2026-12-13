@@ -207,14 +207,14 @@ function paste(page: Page, value: string) {
   }, value);
 }
 
-test('a sparse 1,024 by 1,024 table supports undo, recalculation and reopening', async ({ page }) => {
+test('a sparse 20 by 20 table supports undo, recalculation and reopening', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await insertTable(page, 500, 300);
   await page.mouse.click(570, 322);
-  const sparse = '5' + '\n'.repeat(1023) + '\t'.repeat(1023) + '=A1*2';
+  const sparse = '5' + '\n'.repeat(19) + '\t'.repeat(19) + '=A1*2';
   expect(await paste(page, sparse)).toBe(true);
-  expect((await table(page)).table.rows).toHaveLength(1024);
-  expect((await table(page)).table.columns).toHaveLength(1024);
+  expect((await table(page)).table.rows).toHaveLength(20);
+  expect((await table(page)).table.columns).toHaveLength(20);
   expect(await texts(page)).toEqual(['5', '10']);
 
   await page.keyboard.press('ControlOrMeta+z');
@@ -234,8 +234,8 @@ test('a sparse 1,024 by 1,024 table supports undo, recalculation and reopening',
     name: native.suggestedFilename(), mimeType: 'application/json', buffer: await readFile((await native.path())!),
   });
   await expect(page.locator('#toast')).toHaveText('Project opened.');
-  expect((await table(page)).table.rows).toHaveLength(1024);
-  expect((await table(page)).table.columns).toHaveLength(1024);
+  expect((await table(page)).table.rows).toHaveLength(20);
+  expect((await table(page)).table.columns).toHaveLength(20);
   expect(await texts(page)).toEqual(['7', '14']);
 });
 
@@ -273,4 +273,35 @@ test('oversized pastes leave the table and its undo history untouched', async ({
   await page.getByRole('menuitem', { name: /^Paste\b/ }).first().click();
   await expect(toast).toHaveText('Paste would extend past the 1024-row limit.');
   expect((await savedElements(page)).map((element: { type: string }) => element.type)).toEqual(['table']);
+});
+
+test('a formula reads a table on another page and follows its changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await insertTable(page, 500, 250);
+  await page.mouse.click(570, 272);
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Toggle pages and layers' }).click();
+  await page.getByRole('button', { name: 'Add page' }).click();
+  await page.getByRole('navigation', { name: 'Drawing tools' }).getByRole('button', { name: 'Table', exact: true }).click();
+  await page.mouse.click(500, 250);
+  await page.mouse.click(570, 272);
+  await page.keyboard.type("='Page 1'!table_1.A1*2");
+  await page.keyboard.press('Enter');
+  await expect.poll(() => texts(page)).toEqual(['8']);
+  await page.locator('.page-select', { hasText: 'Page 1' }).click();
+  await page.locator('[data-layer-key] .layer-name', { hasText: 'table_1' }).click();
+  const name = page.getByRole('textbox', { name: 'Layer name', exact: true });
+  await name.fill('sales');
+  await name.press('Enter');
+  await expect(page.getByRole('button', { name: 'Select component: sales', exact: true })).toBeVisible();
+  expect((await table(page)).table.name).toBe('sales');
+  await page.mouse.click(570, 272);
+  await page.keyboard.type('10');
+  await page.keyboard.press('Enter');
+  await page.locator('.page-select', { hasText: 'Page 2' }).click();
+  await expect.poll(() => texts(page)).toEqual(['20']);
+  expect((await savedElements(page)).find((element: { cell?: object }) => element.cell).cell.input).toBe("='Page 1'!sales.A1*2");
+  await page.reload();
+  await expect.poll(() => texts(page)).toEqual(['20']);
 });

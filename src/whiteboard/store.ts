@@ -4,7 +4,7 @@ import { enableMapSet, produce, current, isDraft, type Draft } from 'immer';
 import { DEFAULT_STYLE, History } from '../scene';
 import type { ArrowType, Box, Element, Marks, Point, Style, Tool } from '../types';
 import { defaultProjectName } from './project-name';
-import { blankPage, type CanvasPage, type Layers, type PageScene } from './project';
+import { blankPage, type CanvasPage, type Layers, type PageScene, type ReferencePatch } from './project';
 import type { FlowchartPreview } from './flowchart';
 import { NOTE_BACKGROUND, NOTE_INK } from '../notes';
 import type { Axis, CellIndex, Table } from '../table';
@@ -53,10 +53,11 @@ export interface State {
   editingGroup: string | null;
   connectorHint: Point | null;
   flowchart: FlowchartPreview | null;
-  menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'delete-page' | 'share' | null;
-  contextMenu: { x: number; y: number; point: Point } | null; styleClipboard: Style | null;
+  menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'component-name' | 'delete-page' | 'share' | null;
+  contextMenu: { x: number; y: number; point: Point; componentId?: string } | null; styleClipboard: Style | null;
   tableMenu: { axis: Axis; x: number; y: number } | null;
   objectLink: { ids: string[]; value: string; error: string } | null;
+  componentNaming: string | null;
   saveState: string; toast: { message: string; error: boolean } | null;
   marks: Marks; linkTarget: string | null; linkURL: string; linkError: string;
   canUndo: boolean; canRedo: boolean; cursor: string | null;
@@ -73,7 +74,7 @@ export function initialState(width = 1440): State {
     preferences: { ...DEFAULT_PREFERENCES }, menuPage: 'main', iconTextSize: 'medium',
     panel: width > 760, gesture: null, space: false, clipboard: null, numberHint: null, name: defaultProjectName(), editing: null, frameEditing: null, tableSelection: null, tableHover: null, editingGroup: null, connectorHint: null,
     flowchart: null, menu: false, dialog: null, saveState: 'Saved on this device', toast: null,
-    contextMenu: null, tableMenu: null, styleClipboard: null, objectLink: null,
+    contextMenu: null, tableMenu: null, styleClipboard: null, objectLink: null, componentNaming: null,
     marks: {}, linkTarget: null, linkURL: '', linkError: '', canUndo: false, canRedo: false, cursor: null, importInfo: { skipped: 0, count: 0 },
   };
 }
@@ -82,6 +83,14 @@ export function snapshot<T>(value: T): T {
   // Filtered selections are ordinary arrays whose members can still be drafts.
   if (Array.isArray(value)) return value.map(item => snapshot(item)) as T;
   return structuredClone(value);
+}
+function applyPatch(s: State, patch: ReferencePatch, expected: ReferencePatch['from'], next: ReferencePatch['from']) {
+  const element = s.pages.find(page => page.id === patch.pageId)?.elements.find(element => element.id === patch.elementId);
+  const ref = element?.[patch.field]?.references[patch.index];
+  // A reference edited since then is left as the user wrote it.
+  if (!ref || ref.targetId !== expected.targetId || ref.endId !== expected.endId) return;
+  ref.targetId = next.targetId;
+  if (next.endId) ref.endId = next.endId; else delete ref.endId;
 }
 export function createStore(initial = initialState()) {
   let state = initial, draft: Draft<State> | null = null;
@@ -106,8 +115,8 @@ export function createStore(initial = initialState()) {
       });
       if (next !== state) { state = next; listeners.forEach(listener => listener()); }
     },
-    commit() {
-      const h = history(); h.commit(scene());
+    commit(linked: ReferencePatch[] = []) {
+      const h = history(); h.commit(linked.length ? { ...scene(), linked } : scene());
       this.change(s => { s.canUndo = h.canUndo; s.canRedo = h.canRedo; });
     },
     resetHistory(all = false) {
@@ -122,7 +131,13 @@ export function createStore(initial = initialState()) {
     },
     travel(direction: 'undo' | 'redo') {
       const h = history();
-      this.change(s => { Object.assign(s, h[direction]()); s.selected.clear(); s.tableSelection = null; s.tableHover = null; s.editingGroup = null; s.canUndo = h.canUndo; s.canRedo = h.canRedo; });
+      const leaving = direction === 'undo' && h.canUndo ? h.entries[h.index].linked : undefined;
+      const entering = direction === 'redo' && h.canRedo ? h.entries[h.index + 1].linked : undefined;
+      this.change(s => {
+        for (const patch of leaving ?? []) applyPatch(s, patch, patch.to, patch.from);
+        for (const patch of entering ?? []) applyPatch(s, patch, patch.from, patch.to);
+      });
+      this.change(s => { const { elements, layers } = h[direction](); Object.assign(s, { elements, layers }); s.selected.clear(); s.tableSelection = null; s.tableHover = null; s.editingGroup = null; s.canUndo = h.canUndo; s.canRedo = h.canRedo; });
     },
   };
 }
