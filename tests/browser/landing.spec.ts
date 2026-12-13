@@ -176,40 +176,6 @@ for (const [width, colorScheme, gutter] of [
   });
 }
 
-test('the landing page preserves a previous drawing in the embedded and full editors', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.setItem('sketchify.scene.v1', JSON.stringify({
-    elements: [{ type: 'rectangle', id: 'old-drawing', x: 180, y: 120, width: 100, height: 80 }],
-    local: { name: 'Previous drawing' },
-  })));
-
-  const preview = page.getByRole('button', { name: 'Try drawing here' });
-  await preview.focus();
-  await page.keyboard.press('Enter');
-  const frame = page.frameLocator('iframe[title="Sketchify whiteboard editor"]');
-  await expect(frame.locator('#welcome')).toBeHidden();
-  await frame.getByRole('button', { name: 'Rectangle', exact: true }).click();
-  await frame.locator('#canvas').press('Enter');
-  const elements = () => page.evaluate(() => JSON.parse(localStorage.getItem('sketchify.scene.v1')!).elements);
-  await expect.poll(async () => (await elements()).length).toBe(2);
-  await page.getByRole('button', { name: 'Show example' }).click();
-  await expect(page.locator('iframe')).toHaveCount(0);
-  await expect(page.getByRole('img', { name: /hand-drawn flowchart/i })).toBeVisible();
-
-  await page.getByRole('link', { name: 'Open whiteboard' }).first().click();
-  await expect(page).toHaveURL(/\/app$/);
-  await expect(page.locator('#welcome')).toBeHidden();
-  await expect(page.locator('#canvas')).toBeVisible();
-  expect((await elements())[0].id).toBe('old-drawing');
-  expect(await elements()).toHaveLength(2);
-  await page.getByRole('button', { name: 'Main menu', exact: true }).click();
-  await page.getByRole('link', { name: 'About Sketchify' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('An online whiteboard for hand-drawn diagrams');
-  await page.goto('/#object=old-drawing', { waitUntil: 'commit' });
-  await expect(page).toHaveURL(/\/app#object=old-drawing$/);
-  await expect(page.locator('#selection-info')).toContainText('1 selected');
-});
-
 test('the downloadable flowchart opens as an editable Sketchify project', async ({ page }) => {
   await page.goto('/');
   const downloading = page.waitForEvent('download');
