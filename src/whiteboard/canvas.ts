@@ -227,14 +227,15 @@ export function drawCanvas(canvas: HTMLCanvasElement, state: State) {
   const selectedOwner = primary && formulaOwner(primary, state.elements);
   const selectedFormula = selectedOwner && (isNumberBlock(selectedOwner) ? selectedOwner
     : state.elements.find(element => element.containerId === selectedOwner.id && isNumberBlock(element)));
+  const onPage = (ref: { pageId?: string }) => ref.pageId === undefined || ref.pageId === state.activePageId;
   const sourceIds = state.editing?.formula ? new Set(state.numberHint ? [state.numberHint] : [])
-    : new Set(selectedFormula?.numberBlock?.references.map(ref => ref.targetId) ?? []);
+    : new Set(selectedFormula?.numberBlock?.references.filter(onPage).map(ref => ref.targetId) ?? []);
   const cells = activeCells(state);
   const cellData = !state.editing?.formula && cells && state.elements.find(element => element.containerId === cells.table.id
     && element.id.endsWith(':' + state.tableSelection!.focus))?.cell;
   const cellReferences = state.editing?.formula ? state.editing.formulaData.references : cellData ? cellData.references : selectedFormula?.numberBlock?.references ?? [];
   ctx.save(); ctx.strokeStyle = state.theme === 'dark' ? '#b4afff' : '#6965db'; ctx.lineWidth = 1.5 / state.zoom;
-  for (const ref of cellReferences) {
+  for (const ref of cellReferences.filter(onPage)) {
     const target = ref.targetId ? referenceBox(visible, ref.targetId, ref.endId) : undefined;
     if (target) drawSelectionBox(ctx, target.box, target.angle, 0, [4 / state.zoom, 3 / state.zoom]);
   }

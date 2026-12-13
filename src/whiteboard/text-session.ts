@@ -8,6 +8,7 @@ import { ink, selectionHandles } from './canvas';
 import { fitBoundText, fitTable, textContainer } from '../bound-text';
 import { cellId, isCellText, isTable, keyAt, ownerCell, cellAt, type CellIndex, type Table } from '../table';
 import { layerModel } from './layers';
+import { workbook } from './project';
 import { changedFormulaText, editFormula, formulaOwner, replaceFormulaText, type ResultFormat } from '../formulas';
 import { bindFormulaText, editFormulaText, inlineFormulas, singleFormulaRange } from '../formula-text';
 import { formulaSuggestions, replaceDisplayedText } from './number-session';
@@ -45,8 +46,8 @@ export class TextSession {
     if (parent?.type === 'stickynote') Object.assign(element, { strokeColor: parent.strokeColor, opacity: parent.opacity, fontSize: parent.fontSize, fontFamily: parent.fontFamily, baseFontSize: parent.fontSize });
     if (parent && textContainer(parent)) Object.assign(element, { containerId: parent.id, textAlign: label?.textAlign ?? parent.textAlign ?? 'center', verticalAlign: label?.verticalAlign ?? parent.verticalAlign ?? 'middle' });
     const data = formulaOwner(element, s.elements).numberBlock;
-    const template = element.formulaText && editFormulaText(element.formulaText, s.elements);
-    const source = data && (data.input.startsWith('=') || data.format && data.input) ? editFormula(data.input, data.references, s.elements) : undefined;
+    const template = element.formulaText && editFormulaText(element.formulaText, s.elements, workbook(s));
+    const source = data && (data.input.startsWith('=') || data.format && data.input) ? editFormula(data.input, data.references, s.elements, undefined, workbook(s)) : undefined;
     const format = snapshot(data?.format);
     if (template) Object.assign(element, template.source);
     else if (source) replaceDisplayedText(element, source.input);
@@ -72,7 +73,7 @@ export class TextSession {
     const label = s.elements.find(element => element.id === id);
     const element = label ? snapshot(label) : createElement('text', table.x, table.y, a.tables.textStyle(table));
     if (!label) Object.assign(element, { id, containerId: table.id, verticalAlign: table.verticalAlign ?? 'middle', frameId: table.frameId, groupIds: snapshot(table.groupIds) });
-    const data = element.cell, source = data && editFormula(data.input, data.references, s.elements, table.id);
+    const data = element.cell, source = data && editFormula(data.input, data.references, s.elements, table.id, workbook(s));
     if (source) replaceDisplayedText(element, source.input);
     const literalPrefix = !source && element.text.startsWith('=') ? '=' : element.text.startsWith("'=") ? "'=" : undefined;
     s.editing = { id, element, fresh: !label, container: snapshot(table), formulaData: { references: source?.references ?? [], formats: [], format: snapshot(data?.format) }, literalPrefix };
@@ -344,7 +345,7 @@ export class TextSession {
       const standalone = element.text.startsWith('=') && !editing.literalPrefix && !escapeEquals;
       const originalText = s.elements.find(item => item.id === id)?.text;
       const template = !standalone && (element.formulaText || originalText !== element.text)
-        ? bindFormulaText({ text: element.text, textSpans: element.textSpans }, s.elements, references, formats) : undefined;
+        ? bindFormulaText({ text: element.text, textSpans: element.textSpans }, s.elements, references, formats, workbook(s)) : undefined;
       if (template) element.formulaText = template;
       else delete element.formulaText;
       a.numbers.applyInput(element, container, standalone ? references : undefined, editing.pickedNames, data.format);

@@ -342,7 +342,9 @@ class History<T = Element[]> {
   index: number;
   constructor(elements: T = [] as unknown as T) { this.entries = [clone(elements)]; this.index = 0; }
   commit(elements: T) {
-    if (JSON.stringify(elements) === JSON.stringify(this.entries[this.index])) return;
+    // `linked` records changes made elsewhere; on its own it is not a change to this scene.
+    const own = (value: T) => JSON.stringify(value, (key, item) => key === 'linked' ? undefined : item);
+    if (own(elements) === own(this.entries[this.index])) return;
     this.entries.splice(this.index + 1);
     this.entries.push(clone(elements));
     if (this.entries.length > 100) this.entries.shift();

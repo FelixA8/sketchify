@@ -8,6 +8,9 @@ import { FileActions } from './files';
 import { mountGestures } from './gestures';
 import { mountKeyboard } from './keyboard';
 import { copyElements, ObjectActions, selectionWithChildren } from './object-actions';
+import { rewriteReferences } from '../formula-text';
+import { usesOtherPages } from '../formulas';
+import { workbook, type ReferencePatch } from './project';
 import { ImageActions } from './image-actions';
 import { fitBoundLabels, textContainer } from '../bound-text';
 import { bindEndpoint, bindingKeys, connectorPoints, isConnector, setArrowType, setConnectorRoute, syncConnectors } from '../connectors';
@@ -42,6 +45,8 @@ export class Controller {
     this.images = new ImageActions(this);
     this.workspace = new WorkspaceActions(this); this.numbers = new NumberSession(this); this.tables = new TableSession(this);
   }
+  /** Reference changes on other pages, recorded with the next history entry. */
+  linked: ReferencePatch[] = [];
   get state() { return this.store.state; }
   get canvas() { return this.get<HTMLCanvasElement>('canvas'); }
   get ctx() { return this.canvas.getContext('2d')!; }
@@ -57,7 +62,7 @@ export class Controller {
     let error = '';
     try { error = loadStorage(this.store, localStorage); }
     catch { error = 'Saved data could not be read. You can open an exported .excalidraw file from the menu.'; }
-    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); });
+    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); this.refreshDependents(); });
     this.store.resetHistory();
     mountGestures(this); mountKeyboard(this); this.text.mount(); this.files.mount();
     this.listen(this.get('properties'), 'input', event => {
@@ -117,6 +122,21 @@ export class Controller {
   }
   syncGeometry() { fitBoundLabels(this.state.elements, this.ctx, this.state.grid ? 'grown' : undefined); syncConnectors(this.state.elements); }
   refreshSceneGeometry() { this.numbers.refresh(); this.syncGeometry(); }
+  /** Rewrites reference text on every page that names another, after a page or its contents are renamed. */
+  respellPages(local = true) {
+    const s = this.state;
+    // `local` also respells a page whose formulas stay on it, as after renaming one of its tables.
+    if (local || usesOtherPages(s.elements, s.activePageId)) rewriteReferences(s.elements, workbook(s));
+    for (const page of s.pages) if (page.id !== s.activePageId && usesOtherPages(page.elements, page.id)) rewriteReferences(page.elements, workbook(s, page.id));
+  }
+  /** Recalculates the other pages that read across pages, so exports and shares hold current values. */
+  refreshDependents() {
+    const s = this.state;
+    for (const page of s.pages) {
+      if (page.id === s.activePageId || !usesOtherPages(page.elements, page.id) || !this.numbers.refresh(page.elements, page.id)) continue;
+      fitBoundLabels(page.elements, this.ctx, s.grid ? 'grown' : undefined); syncConnectors(page.elements);
+    }
+  }
   private remeasureScene() {
     for (const element of this.state.elements) if (element.type === 'text') this.measure(element);
     this.refreshSceneGeometry();
@@ -126,7 +146,7 @@ export class Controller {
     this.fontRefreshPending = false;
     this.remeasureScene(); this.text.refreshFontMetrics(); this.persistence.schedule();
   }
-  commit() { this.cancelLayerNavigation(); this.refreshSceneGeometry(); this.store.commit(); this.persistence.schedule(); }
+  commit() { this.cancelLayerNavigation(); this.refreshSceneGeometry(); this.refreshDependents(); this.store.commit(this.linked.splice(0)); this.persistence.schedule(); }
   rebindConnectors(originals: Element[]) {
     const ids = new Set(originals.map(element => element.id));
     for (const original of originals) {
@@ -176,32 +196,18 @@ export class Controller {
   measure(element: Element) { measureText(element, this.ctx); }
   editFrameName(id: string) {
     const shape = this.state.elements.find(element => element.id === id);
-    if (!shape || !['frame', 'rectangle', 'table'].includes(shape.type) || this.isLocked(shape)) return;
+    if (shape?.type !== 'frame' || this.isLocked(shape)) return;
     this.text.finish(); this.finishFrameName();
     this.objects.select(id); this.state.frameEditing = id;
     this.state.menu = false; this.state.contextMenu = null;
   }
-  finishFrameName(cancel = false, keepInvalid = false) {
+  finishFrameName(cancel = false) {
     const s = this.state, id = s.frameEditing;
     if (!id) return;
     const field = this.get<HTMLInputElement>('frame-name'), name = field?.value.trim() ?? '';
     const shape = s.elements.find(element => element.id === id);
-    if (!cancel && field && shape && !this.isLocked(shape)) {
-      if (shape.type === 'rectangle' && name) {
-        const error = this.numbers.rename(shape, name);
-        if (error) {
-          this.toast(error, true);
-          if (keepInvalid) { field.setAttribute('aria-invalid', 'true'); field.focus({ preventScroll: true }); return false; }
-        }
-      } else if (isTable(shape) && name) {
-        const error = this.tables.rename(shape, name);
-        if (error) {
-          this.toast(error, true);
-          if (keepInvalid) { field.setAttribute('aria-invalid', 'true'); field.focus({ preventScroll: true }); return false; }
-        }
-      } else if (shape.type === 'frame' && (name || 'Frame') !== (shape.name || 'Frame')) {
-        shape.name = name || 'Frame'; this.commit();
-      }
+    if (!cancel && field && shape?.type === 'frame' && !this.isLocked(shape) && (name || 'Frame') !== (shape.name || 'Frame')) {
+      shape.name = name || 'Frame'; this.commit();
     }
     s.frameEditing = null;
   }
@@ -317,7 +323,7 @@ export class Controller {
     if (final) this.commit();
   }
   removeSelected() { this.removeElements(new Set(this.objects.editable().map(element => element.id))); }
-  history(direction: 'undo' | 'redo') { this.cancelLayerNavigation(); this.text.finish(); this.state.contextMenu = null; this.store.travel(direction); this.remeasureScene(); this.persistence.schedule(); }
+  history(direction: 'undo' | 'redo') { this.cancelLayerNavigation(); this.text.finish(); this.state.contextMenu = null; this.store.travel(direction); this.respellPages(false); this.remeasureScene(); this.refreshDependents(); this.persistence.schedule(); }
   theme(theme: State['theme']) { this.state.theme = theme; this.persistence.schedule(); }
   togglePreference(key: Preference | 'grid') {
     this.state.connectorHint = null;
@@ -429,6 +435,7 @@ export class Controller {
   }
   closeDialog() {
     this.state.dialog = null;
+    this.state.componentNaming = null;
     const dialog = this.get<HTMLDialogElement>('dialog');
     if (dialog.open) dialog.close();
     this.returnFocus?.focus();
@@ -454,9 +461,10 @@ export class Controller {
     if (!elements.length) return;
     const b = sceneBounds(elements), center = this.world(this.width / 2, this.height / 2);
     const s = this.state;
-    const samePage = !!s.projectId && origin?.projectId === s.projectId && origin.pageId === s.activePageId;
+    const sameProject = !!s.projectId && origin?.projectId === s.projectId;
+    const samePage = sameProject && origin.pageId === s.activePageId;
     const offset = point ? { x: point.x - b.x, y: point.y - b.y } : { x: center.x - b.x - b.width / 2, y: center.y - b.y - b.height / 2 };
-    const copies = copyElements(elements, offset, [], { destination: s.elements, samePage });
+    const copies = copyElements(elements, offset, [], { destination: s.elements, samePage, from: sameProject ? origin.pageId : undefined, to: s.activePageId });
     if (copies.some(isNumberBlock)) s.projectId ??= uid();
     if (!copies.some(element => element.type === 'frame')) {
       const frameId = this.frameAt(point ?? center);

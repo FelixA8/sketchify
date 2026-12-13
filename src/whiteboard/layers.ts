@@ -8,6 +8,12 @@ export interface LayerModel { roots: LayerNode[]; nodes: Map<string, LayerNode>;
 const cache = new WeakMap<Element[], WeakMap<Layers, LayerModel>>();
 export const elementKey = (id: string) => `e:${id}`;
 export const groupKey = (id: string) => `g:${id}`;
+export function clearLayerName(layers: Layers, id: string) {
+  const key = elementKey(id), settings = layers[key];
+  if (settings?.name === undefined) return;
+  delete settings.name;
+  if (!settings.hidden && !settings.locked) delete layers[key];
+}
 export function layerModel(elements: Element[], settings: Layers): LayerModel {
   const draft = isDraft(elements) || isDraft(settings);
   const cached = !draft && cache.get(elements)?.get(settings); if (cached) return cached;
@@ -31,7 +37,7 @@ export function layerModel(elements: Element[], settings: Layers): LayerModel {
       const frame = member.frameId;
       node.parent = outer ? groupKey(outer) : frame && members.every(element => element.frameId === frame) && !members.some(element => element.id === frame) ? elementKey(frame) : null;
     }
-    node.name = settings[node.key]?.name || node.name;
+    if (!element || !isNumberBlock(element) && !element.table) node.name = settings[node.key]?.name || node.name;
   }
   for (const node of nodes.values()) {
     const visited = new Set([node.key]); let parent = node.parent;

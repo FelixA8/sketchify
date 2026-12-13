@@ -22,12 +22,12 @@ export function Menu() {
     <hr className="menu-separator" /><div className="menu-heading">Appearance</div><div className="theme-picker">{(['light', 'dark'] as const).map(theme => <button key={theme} data-action={theme} aria-pressed={s.theme === theme} onClick={() => run(a => a.theme(theme))}><Icon name={theme === 'light' ? 'sun' : 'moon'} />{theme === 'light' ? 'Light' : 'Dark'}</button>)}</div>
     <div className="menu-heading">Canvas background</div><div className="canvas-colors swatches">{CANVAS_BACKGROUNDS.map(option => <button key={option.light} className="swatch" style={{ '--color': option[s.theme] } as CSSProperties} data-background={option.light} aria-label={`Canvas ${option[s.theme]}`} aria-pressed={s.background.toLowerCase() === option.light} onClick={() => run(a => { a.state.background = option.light; a.persistence.schedule(); })} />)}</div>
     <hr className="menu-separator" />
-    <MenuItem action="help" label="Keyboard shortcuts" glyph="help" shortcut="?" />
+    <MenuItem action="help" label="Keyboard shortcuts" glyph="keyboard" shortcut="?" />
     <a className="menu-item" href="https://forms.gle/AtpuDWgYtMiseJzE8" target="_blank" rel="noopener noreferrer" aria-label="Share your experience (opens in a new tab)">
       <Icon name="arrow" />Share your experience
     </a>
     <a className="menu-item" href="/docs" target="_blank" rel="noopener noreferrer" aria-label="Documentation (opens in a new tab)">
-      <Icon name="help" />Documentation
+      <Icon name="book" />Documentation
     </a>
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <a className="menu-item" href="/" target="_top"><Icon name="help" />About Sketchify</a>
