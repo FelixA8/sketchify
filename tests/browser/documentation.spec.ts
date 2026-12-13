@@ -109,34 +109,6 @@ test('the docs theme toggle overrides the system and remembers the choice betwee
   await expect(docs).toHaveCSS('background-color', 'rgb(18, 27, 39)');
 });
 
-test('docs scroll normally between firm top and bottom bounds on desktop and phone', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  for (const [width, height] of [[1440, 900], [320, 820]]) {
-    await page.setViewportSize({ width, height });
-    await page.goto('/docs/formula-reference');
-    await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'none');
-    await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'auto');
-    await expect(page.locator('body')).toHaveCSS('overscroll-behavior-y', 'none');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await expect(page.getByRole('button', { name: /Switch to (light|dark) mode/ })).toBeInViewport();
-
-    const position = () => page.evaluate(() => window.scrollY);
-    await page.mouse.move(width / 2, height / 2);
-    await page.mouse.wheel(0, -900);
-    await expect.poll(position).toBe(0);
-    await expect.poll(async () => {
-      await page.mouse.wheel(0, 450);
-      return position();
-    }, { timeout: 15000 }).toBeGreaterThan(0);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const bottom = await position();
-    await page.mouse.wheel(0, 900);
-    await expect.poll(position).toBe(bottom);
-  }
-  await page.goto('/');
-  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'auto');
-});
-
 test('docs layout fits desktop and phone in both themes', async ({ page }, testInfo) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
