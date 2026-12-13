@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
+import { blankPage } from '../../src/whiteboard/project';
 import { FORMULA_LIMIT } from '../../src/formulas';
 import { seedStorage, waitForInitialSave } from './storage';
 
@@ -10,7 +11,6 @@ const result = (page: Page, name: string) => page.getByRole('status', { name: na
 const formulaDetails = (page: Page) => page.locator('.formula-source dd');
 const layer = (page: Page, name: string) => page.getByRole('button', { name: 'Select and locate ' + name + ' on canvas', exact: true });
 const header = (page: Page, name: string) => page.getByRole('button', { name: 'Rename formula name: ' + name, exact: true });
-const workspace = (page: Page) => page.getByRole('button', { name: 'Toggle pages and layers' }).click();
 const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true }).click();
 const redo = (page: Page) => page.getByRole('button', { name: 'Redo', exact: true }).click();
 
@@ -55,10 +55,17 @@ async function addRectangle(page: Page, x: number, y: number, text: string, name
   await input(page, text);
   if (name) await nameItem(page, name);
 }
-async function startFunnel(page: Page) {
-  await workspace(page);
-  await page.getByRole('button', { name: 'Add funnel forecast' }).click();
-  await expect(page.locator('#save-state')).toHaveText('Saved on this device');
+async function openLegacyForecast(page: Page, theme = 'light') {
+  const elements = JSON.parse(await readFile(new URL('../fixtures/legacy-funnel-forecast.json', import.meta.url), 'utf8'));
+  const forecast = { ...blankPage('Funnel forecast'), elements, pan: { x: 460, y: 150 } };
+  await seedStorage(page, {
+    elements,
+    local: { theme, sidebar: true },
+    project: { type: 'sketchify', version: 1, projectId: 'legacy-forecast', name: 'Forecast', activePageId: forecast.id, pages: [forecast] },
+  });
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Add page', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add funnel forecast' })).toHaveCount(0);
 }
 async function savedPage(page: Page) {
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
@@ -571,9 +578,8 @@ test('long formulas, errors and recovery survive normal rectangle text editing',
   expect((await editor(page).textContent())?.replaceAll('\u00a0', ' ')).toBe(long);
 });
 
-test('the funnel recalculates through body text and exports static and editable copies', async ({ page }) => {
-  await ready(page);
-  await startFunnel(page);
+test('a saved forecast recalculates through body text and exports static and editable copies', async ({ page }) => {
+  await openLegacyForecast(page);
   await layer(page, 'signup_rate').click();
   await openBody(page);
   await input(page, '4%');
@@ -620,8 +626,7 @@ test('the funnel recalculates through body text and exports static and editable 
 });
 
 test('duplicating a page remaps references and undo restores a deleted input', async ({ page }) => {
-  await ready(page);
-  await startFunnel(page);
+  await openLegacyForecast(page);
   await page.getByRole('button', { name: 'Page actions for Funnel forecast', exact: true }).click();
   await page.getByRole('button', { name: 'Duplicate', exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole('button', { name: 'Funnel forecast copy', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -655,8 +660,7 @@ test('duplicating a page remaps references and undo restores a deleted input', a
 for (const theme of ['light', 'dark']) {
   test(`formula canvas and editing fit desktop in ${theme}`, async ({ page, browserName }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await ready(page, theme);
-    await startFunnel(page);
+    await openLegacyForecast(page, theme);
     await layer(page, 'new_monthly_revenue').click();
     await expect(result(page, 'new_monthly_revenue')).toHaveText('$750');
     if (browserName === 'chromium') await page.screenshot({ path: testInfo.outputPath(`formulas-desktop-${theme}.png`) });

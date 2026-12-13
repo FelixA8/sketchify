@@ -4,6 +4,7 @@ import { HANDWRITING_FONT } from '../fonts';
 import { rotatePoint, unrotatedBounds } from '../scene';
 import { useBoard } from './context';
 import { layerModel } from './layers';
+import { referenceName } from './number-session';
 
 export function FrameNames() {
   const { state: s, run } = useBoard(), input = useRef<HTMLInputElement>(null);
@@ -12,9 +13,11 @@ export function FrameNames() {
   }, [s.frameEditing]);
   const { hidden, locked } = layerModel(s.elements, s.layers);
   return <>{s.elements.filter(element => !hidden.has(element.id)
-    && (element.type === 'frame' || element.type === 'rectangle' && (isNumberBlock(element) || s.frameEditing === element.id))).map(shape => {
-    const formula = shape.type === 'rectangle', editing = s.frameEditing === shape.id;
-    const name = formula ? shape.numberBlock?.name ?? '' : shape.name || 'Frame';
+    && (element.type === 'frame' || element.type === 'rectangle' && (isNumberBlock(element) || s.frameEditing === element.id)
+      // A table shows its name while it matters: selected, being renamed, or available to a formula.
+      || element.type === 'table' && (s.frameEditing === element.id || !!s.editing?.formula || s.selected.has(element.id)))).map(shape => {
+    const formula = shape.type === 'rectangle' || shape.type === 'table', editing = s.frameEditing === shape.id;
+    const name = formula ? referenceName(shape) : shape.name || 'Frame';
     const box = unrotatedBounds(shape);
     const anchor = rotatePoint({ x: box.x + (formula ? FORMULA_NAME_INSET : 0), y: box.y }, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, shape.angle);
     const picking = formula && !!s.editing?.formula;
@@ -30,7 +33,7 @@ export function FrameNames() {
           style={{ visibility: editing ? 'hidden' : undefined, color: 'var(--muted)', pointerEvents: interactive ? 'auto' : 'none' }}
           onPointerDown={event => { if (picking) event.preventDefault(); }}
           onClick={() => run(a => {
-            if (picking && isNumberBlock(shape)) a.numbers.pick(shape);
+            if (picking && (isNumberBlock(shape) || shape.type === 'table')) a.numbers.pick(shape);
             else a.editFrameName(shape.id);
           })}><span className="frame-name-text">{name}</span></button>
         {editing && <input ref={input} id="frame-name" className="frame-name-input" aria-label={formula ? 'Formula name' : 'Frame name'}

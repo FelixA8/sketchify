@@ -112,7 +112,8 @@ for (const width of [375, 1440, 1600]) test(`panel icon and text sizes apply, fi
     expect(zoomButton.width).toBeCloseTo((width <= 760 ? 32 : width >= 1500 ? 35.2 : 32) * scale, 1);
     expect(zoomButton.height).toBeCloseTo((width <= 760 ? 40 : width >= 1500 ? 35.2 : 32) * scale, 1);
     const toolButton = (await page.locator('[data-tool="rectangle"]').boundingBox())!;
-    expect(toolButton.width).toBeCloseTo((width <= 760 ? 39 : width >= 1500 ? 35.2 : 32) * scale, 1);
+    // Narrow screens cap tool width so eight fit on each toolbar row.
+    expect(toolButton.width).toBeCloseTo(width <= 760 ? Math.min(39 * scale, (width - 52) / 8) : (width >= 1500 ? 35.2 : 32) * scale, 1);
     expect(toolButton.height).toBeCloseTo((width <= 760 ? 42 : width >= 1500 ? 35.2 : 32) * scale, 1);
     const helpButton = (await page.locator('#help-button').boundingBox())!;
     expect(helpButton.width).toBeCloseTo((width <= 760 ? 38 : width >= 1500 ? 43.2 : 40) * scale, 1);

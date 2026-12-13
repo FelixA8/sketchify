@@ -24,6 +24,7 @@ export default function TemplatesPage() {
         </Link>
         <nav className={styles.nav} aria-label="Main navigation">
           <Link href="/templates" aria-current="page">Templates</Link>
+          <Link href="/docs">Docs</Link>
         </nav>
         <Link href="/app" prefetch={false} className={styles.headerButton}>Open whiteboard</Link>
       </header>

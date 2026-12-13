@@ -1,5 +1,4 @@
 export const icons: Record<string, string> = {
-  funnel: '<path d="M3 5h18l-7 8v5l-4 2v-7Z"/>',
   stickynote: '<path d="M4 3h16v13l-5 5H4Z M15 21v-5h5"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
@@ -7,6 +6,8 @@ export const icons: Record<string, string> = {
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="m3 3 18 18M9 5.5A11 11 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-4 4M6 6C3.5 8.5 2 12 2 12s4 7 10 7a11 11 0 0 0 4-.8M10 10a3 3 0 0 0 4 4"/>',
   group: '<path d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5"/><rect x="7" y="7" width="10" height="10"/>',
+  table: '<path d="M3 4h18v16H3Z M3 10h18 M3 15h18 M9 4v16 M15 4v16"/>',
+  move: '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
   frame: '<path d="M7 2v20M17 2v20M2 7h20M2 17h20"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',

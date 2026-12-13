@@ -3,6 +3,7 @@ import { createBoundText } from './bound-text';
 import { createElement, rotatePoint, uid, unrotatedBounds } from './scene';
 import { layout } from './text';
 import type { Element, Point, TextContext } from './types';
+import { cellBox, covered, gridSegments, indexOfKey, isTable, tableWorldPoint, type Table } from './table';
 
 export function createFormulaRectangle(point: Point, name: string, input: string, format?: 'usd'): NumberBlock {
   return {
@@ -30,13 +31,51 @@ export function formulaNameArtwork(block: NumberBlock, ctx: TextContext, dark = 
   return text;
 }
 
+/** Plain lines, fills and texts for formats that have no table element. */
+export function flattenTables(elements: Element[]): Element[] {
+  if (!elements.some(isTable)) return elements;
+  const groups = new Map<string, string>();
+  const flattened = elements.flatMap(element => {
+    if (!isTable(element)) return [element];
+    const groupId = uid();
+    groups.set(element.id, groupId);
+    return tableParts(element, groupId);
+  });
+  return flattened.map(element => {
+    const groupId = element.type === 'text' && element.containerId ? groups.get(element.containerId) : undefined;
+    return groupId ? { ...element, containerId: null, cell: undefined, textWidth: element.textWidth, groupIds: [groupId, ...element.groupIds] } : element;
+  });
+}
+
+function tableParts(table: Table, groupId: string): Element[] {
+  const data = table.table, groupIds = [groupId, ...table.groupIds];
+  const style = { roughness: table.roughness, strokeWidth: table.strokeWidth, strokeStyle: table.strokeStyle, opacity: table.opacity, seed: table.seed };
+  const fill = (x: number, y: number, width: number, height: number, color: string): Element => {
+    const center = tableWorldPoint(table, { x: x + width / 2, y: y + height / 2 });
+    return { ...createElement('rectangle', center.x - width / 2, center.y - height / 2, style), width, height, angle: table.angle, strokeColor: 'transparent', backgroundColor: color, fillStyle: table.fillStyle, frameId: table.frameId, groupIds };
+  };
+  const fills = table.backgroundColor === 'transparent' ? [] : [fill(0, 0, table.width, table.height, table.backgroundColor)];
+  for (const [key, color] of Object.entries(data.fills)) {
+    const position = indexOfKey(data, key);
+    if (!position || covered(data, position.row, position.column)) continue;
+    const box = cellBox(data, position.row, position.column);
+    fills.push(fill(box.x, box.y, box.width, box.height, color));
+  }
+  const lines = gridSegments(data).map(([x1, y1, x2, y2]) => {
+    const from = tableWorldPoint(table, { x: x1, y: y1 }), to = tableWorldPoint(table, { x: x2, y: y2 });
+    return { ...createElement('line', from.x, from.y, style), width: to.x - from.x, height: to.y - from.y, points: [[0, 0], [to.x - from.x, to.y - from.y]], strokeColor: table.strokeColor, frameId: table.frameId, groupIds };
+  });
+  return [...fills, ...lines];
+}
+
 export function flattenNumberBlocks(elements: Element[], ctx: TextContext, group = false, dark = false): Element[] {
   const rectangles = elements.filter(block => block.type === 'rectangle' && isNumberBlock(block));
-  if (!rectangles.length && !elements.some(element => isNumberBlock(element) || element.formulaText)) return elements;
+  if (!rectangles.length && !elements.some(element => isNumberBlock(element) || element.formulaText || element.cell)) return elements;
   const groups = new Map(group ? rectangles.map(block => [block.id, uid()]) : []);
   return elements.flatMap(original => {
-    const element = original.formulaText ? { ...original } : original;
+    const element = original.formulaText || original.cell ? { ...original } : original;
     if (original.formulaText) delete element.formulaText;
+    if (original.cell) delete element.cell;
     const bodyGroup = element.type === 'text' && element.containerId ? groups.get(element.containerId) : undefined;
     if (!isNumberBlock(element)) {
       return [bodyGroup ? { ...element, containerId: null, groupIds: [bodyGroup, ...element.groupIds] } : element];
@@ -61,31 +100,4 @@ export function bindNumberBlocks(blocks: NumberBlock[]): Element[] {
     block.numberBlock.references = bindFormula(block.numberBlock.input, blocks);
     return createBoundText(block, block.numberBlock.input, { fontSize: 26, fontFamily: 2 });
   });
-}
-
-export function funnelForecast(): Element[] {
-  const blocks = [
-    createFormulaRectangle({ x: 248, y: 0 }, 'visitors', '10000'),
-    createFormulaRectangle({ x: 0, y: 124 }, 'signup_rate', '3%'),
-    createFormulaRectangle({ x: 248, y: 124 }, 'signups', '=visitors*signup_rate'),
-    createFormulaRectangle({ x: 0, y: 248 }, 'signup_to_paid_rate', '10%'),
-    createFormulaRectangle({ x: 248, y: 248 }, 'paying_customers', '=signups*signup_to_paid_rate'),
-    createFormulaRectangle({ x: 0, y: 372 }, 'revenue_per_customer', '25', 'usd'),
-    createFormulaRectangle({ x: 248, y: 372 }, 'new_monthly_revenue', '=paying_customers*revenue_per_customer', 'usd'),
-  ];
-  const bodies = bindNumberBlocks(blocks);
-  const arrows = [[0, 2], [1, 2], [2, 4], [3, 4], [4, 6], [5, 6]].map(([start, end]) => {
-    const from = blocks[start], to = blocks[end], horizontal = from.y === to.y;
-    const verticalAnchor = .94;
-    const x = from.x + from.width * (horizontal ? 1 : verticalAnchor), y = from.y + from.height * (horizontal ? .5 : 1);
-    const arrow = createElement('arrow', x, y, { roughness: 0, strokeWidth: 1 });
-    arrow.width = horizontal ? to.x - x : 0;
-    arrow.height = horizontal ? 0 : to.y - y;
-    arrow.points = [[0, 0], [arrow.width, arrow.height]];
-    arrow.endArrowhead = 'arrow';
-    arrow.startBinding = { elementId: from.id, focus: 0, gap: 5, fixedPoint: horizontal ? [1, .5] : [verticalAnchor, 1] };
-    arrow.endBinding = { elementId: to.id, focus: 0, gap: 5, fixedPoint: horizontal ? [0, .5] : [verticalAnchor, 0] };
-    return arrow;
-  });
-  return [...arrows, ...blocks, ...bodies];
 }

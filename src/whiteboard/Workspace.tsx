@@ -1,3 +1,4 @@
+import { isCellText } from '../table';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBoard } from './context';
 import { Icon } from './Icon';
@@ -17,6 +18,8 @@ function Rename({ value, label, save, close }: { value: string; label: string; s
     }} />;
 }
 
+// Cell text belongs to its table and has no row of its own.
+const listed = (node: LayerNode) => !node.element || !isCellText(node.element);
 export function Workspace() {
   const { state: s } = useBoard();
   return <WorkspacePanel key={`${s.activePageId}:${s.sidebar}`} />;
@@ -56,8 +59,8 @@ function WorkspacePanel() {
     else if (event.key === 'ArrowUp') items[index - 1]?.focus();
     else if (event.key === 'Home') items[0]?.focus();
     else if (event.key === 'End') items.at(-1)?.focus();
-    else if (event.key === 'ArrowRight' && node.children.length) { if (collapsed.has(node.key)) toggle(node.key); else focusLayer(node.children[0].key); }
-    else if (event.key === 'ArrowLeft') { if (node.children.length && !collapsed.has(node.key)) toggle(node.key); else if (node.parent) focusLayer(node.parent); }
+    else if (event.key === 'ArrowRight' && node.children.some(listed)) { if (collapsed.has(node.key)) toggle(node.key); else focusLayer(node.children.find(listed)!.key); }
+    else if (event.key === 'ArrowLeft') { if (node.children.some(listed) && !collapsed.has(node.key)) toggle(node.key); else if (node.parent) focusLayer(node.parent); }
     else if (event.key === 'F2' && !s.layers[node.key]?.locked && !node.element?.locked && !layerAncestors(model, node.key).some(parent => s.layers[parent.key]?.locked || parent.element?.locked)) setEditing(node.key);
     else return;
     event.preventDefault();
@@ -66,7 +69,7 @@ function WorkspacePanel() {
   const collectRows = (nodes: LayerNode[]) => {
     for (const node of nodes) {
       visibleRows.push(node);
-      if (!collapsed.has(node.key)) collectRows(node.children);
+      if (!collapsed.has(node.key)) collectRows(node.children.filter(listed));
     }
   };
   collectRows(model.roots);
@@ -112,7 +115,7 @@ function WorkspacePanel() {
           event.preventDefault(); event.stopPropagation(); run(a => a.workspace.moveLayer(drag.id, node.key, drop.position));
           setDrag(null); setDrop(null);
         }}>
-        {node.children.length > 0 && <button className="workspace-icon branch-toggle" aria-label={`${collapsed.has(node.key) ? 'Expand' : 'Collapse'} ${node.name}`} aria-expanded={!collapsed.has(node.key)} onClick={() => toggle(node.key)}><span className={collapsed.has(node.key) ? '' : 'branch-open'}><Icon name="chevron" /></span></button>}
+        {node.children.some(listed) && <button className="workspace-icon branch-toggle" aria-label={`${collapsed.has(node.key) ? 'Expand' : 'Collapse'} ${node.name}`} aria-expanded={!collapsed.has(node.key)} onClick={() => toggle(node.key)}><span className={collapsed.has(node.key) ? '' : 'branch-open'}><Icon name="chevron" /></span></button>}
         <button className="workspace-icon layer-select" data-layer-select={node.key} aria-label={iconLabel} aria-pressed={selected} title={iconLabel} onKeyDown={event => layerKeys(event, node)} onClick={event => select(event, true)}><Icon name={node.group ? 'group' : node.element!.type} /></button>
         {editing === node.key ? <Rename value={node.name} label="Layer name" save={value => run(a => a.workspace.renameLayer(node.key, value))} close={() => { setEditing(null); queueMicrotask(() => focusLayer(node.key)); }} /> : <button className="layer-name" title={node.name} onClick={event => select(event)}>{node.name}</button>}
         <button className="workspace-icon layer-control" aria-label={`${s.layers[node.key]?.hidden ? 'Show' : 'Hide'} ${node.name}`} aria-pressed={hidden} disabled={inheritedHidden} title={inheritedHidden ? 'Show its parent first' : hidden ? 'Show layer' : 'Hide layer'} onClick={() => run(a => a.workspace.toggleLayer(node.key, 'hidden'))}><Icon name={hidden ? 'eyeOff' : 'eye'} /></button>
@@ -138,7 +141,7 @@ function WorkspacePanel() {
             }} />
         </div>
       </div>}
-      {node.children.length > 0 && !collapsed.has(node.key) && renderLayers(node.children, depth + 1)}
+      {node.children.some(listed) && !collapsed.has(node.key) && renderLayers(node.children.filter(listed), depth + 1)}
     </li>;
   })}</ul>;
   return <>
@@ -155,7 +158,7 @@ function WorkspacePanel() {
       }}>
       <WorkspaceResize />
       <section className="workspace-pages" aria-labelledby="pages-heading">
-        <div className="workspace-heading"><h2 id="pages-heading">Pages</h2><button className="workspace-icon" aria-label="Add page" title="Add page" onClick={() => run(a => a.workspace.addPage())}><Icon name="plus" /></button><button className="workspace-icon" aria-label="Add funnel forecast" title="Add funnel forecast" onClick={() => run(a => a.workspace.addFunnelForecast())}><Icon name="funnel" /></button><button className="workspace-icon" aria-label="Close sidebar" onClick={closeSidebar}><Icon name="sidebar" /></button></div>
+        <div className="workspace-heading"><h2 id="pages-heading">Pages</h2><button className="workspace-icon" aria-label="Add page" title="Add page" onClick={() => run(a => a.workspace.addPage())}><Icon name="plus" /></button><button className="workspace-icon" aria-label="Close sidebar" onClick={closeSidebar}><Icon name="sidebar" /></button></div>
         <ul className="page-list">{s.pages.map((page, index) => <li key={page.id}>
           <div className="workspace-row page-row" data-selected={s.activePageId === page.id} data-drop={drop?.id === page.id ? drop.position : undefined} draggable={editing !== `p:${page.id}`}
             onDragStart={event => { event.dataTransfer.setData('application/x-sketchify-page', page.id); event.dataTransfer.effectAllowed = 'move'; setDrag({ kind: 'page', id: page.id }); }}

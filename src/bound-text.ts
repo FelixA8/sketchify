@@ -2,6 +2,7 @@ import { GRID_SIZE } from './grid';
 import { createElement, rotatePoint, unrotatedBounds } from './scene';
 import { layout } from './text';
 import type { Element, Style, TextContext } from './types';
+import { CELL_PADDING, cellRange, indexOfKey, isCellText, isTable, MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, parseCellId, rangeBox, syncTableSize, tableWorldPoint, type Table } from './table';
 import { fitStickyNote } from './notes';
 
 export const textContainer = (element: Element) => ['rectangle', 'ellipse', 'diamond', 'stickynote'].includes(element.type);
@@ -43,9 +44,65 @@ export function fitBoundText(text: Element, container: Element, ctx: TextContext
   Object.assign(text, { width: measured.width, height: measured.contentHeight, x: textCenter.x - measured.width / 2, y: textCenter.y - measured.contentHeight / 2, angle: container.angle });
 }
 
+export function cellTextBox(text: Element, table: Table) {
+  const key = parseCellId(text.id)?.key, position = key ? indexOfKey(table.table, key) : undefined;
+  return position && (() => {
+    const range = cellRange(table.table, position);
+    return { range, box: rangeBox(table.table, range) };
+  })();
+}
+
+/** Grows rows until every cell text fits, then places the texts inside their cells. */
+export function fitTable(table: Table, texts: Element[], ctx: TextContext) {
+  const measure = (text: Element) => {
+    const cell = cellTextBox(text, table);
+    if (!cell) return;
+    text.textWidth = Math.max(8, Math.max(MIN_COLUMN_WIDTH, cell.box.width) - CELL_PADDING * 2);
+    return { ...cell, measured: layout(text, ctx) };
+  };
+  for (const text of texts) {
+    const cell = measure(text);
+    if (!cell) continue;
+    const needed = cell.measured.contentHeight + CELL_PADDING * 2;
+    if (needed > cell.box.height + 1e-6) table.table.rows[cell.range.bottom].size += needed - cell.box.height;
+  }
+  syncTableSize(table);
+  for (const text of texts) {
+    const cell = measure(text);
+    if (!cell) continue;
+    const { box, measured } = cell, spare = box.height - CELL_PADDING * 2 - measured.contentHeight;
+    const offsetY = text.verticalAlign === 'top' ? -spare / 2 : text.verticalAlign === 'bottom' ? spare / 2 : 0;
+    const center = tableWorldPoint(table, { x: box.x + box.width / 2, y: box.y + box.height / 2 + offsetY });
+    Object.assign(text, { width: measured.width, height: measured.contentHeight, x: center.x - measured.width / 2, y: center.y - measured.contentHeight / 2, angle: table.angle });
+  }
+}
+
+/** The smallest height a row can take before its text no longer fits. */
+export function rowMinimum(table: Table, texts: Element[], row: number, ctx: TextContext) {
+  return texts.reduce((minimum, text) => {
+    const cell = cellTextBox(text, table);
+    // A merge that also covers the next row keeps its height while the line between them moves.
+    if (!cell || row < cell.range.top || row > cell.range.bottom || cell.range.bottom > row) return minimum;
+    const others = cell.box.height - table.table.rows[row].size;
+    return Math.max(minimum, layout(text, ctx).contentHeight + CELL_PADDING * 2 - others);
+  }, MIN_ROW_HEIGHT);
+}
+
+export function fitTables(elements: Element[], ctx: TextContext) {
+  const tables = elements.filter(isTable);
+  if (!tables.length) return;
+  const texts = new Map<string, Element[]>();
+  for (const element of elements) if (isCellText(element)) {
+    const list = texts.get(element.containerId!);
+    if (list) list.push(element); else texts.set(element.containerId!, [element]);
+  }
+  for (const table of tables) fitTable(table, texts.get(table.id) ?? [], ctx);
+}
+
 export function fitBoundLabels(elements: Element[], ctx: TextContext, gridFit?: GridFit) {
   for (const text of elements) if (boundLabel(text) && (text.text || !text.numberBlock)) {
     const container = elements.find(element => element.id === text.containerId);
     if (container && textContainer(container)) fitBoundText(text, container, ctx, gridFit);
   }
+  fitTables(elements, ctx);
 }

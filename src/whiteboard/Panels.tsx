@@ -26,6 +26,9 @@ export function Menu() {
     <a className="menu-item" href="https://forms.gle/AtpuDWgYtMiseJzE8" target="_blank" rel="noopener noreferrer" aria-label="Share your experience (opens in a new tab)">
       <Icon name="arrow" />Share your experience
     </a>
+    <a className="menu-item" href="/docs" target="_blank" rel="noopener noreferrer" aria-label="Documentation (opens in a new tab)">
+      <Icon name="help" />Documentation
+    </a>
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <a className="menu-item" href="/" target="_top"><Icon name="help" />About Sketchify</a>
     <div className="menu-heading">Local editor · No account required</div>

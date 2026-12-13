@@ -3,12 +3,15 @@ import { linkAt } from '../text';
 import type { Controller } from './controller';
 import type { Element, Point } from '../types';
 import { pickHandle, selectionGeometry } from './canvas';
+import { activeCells } from './table-session';
 import { snapshot, type Gesture } from './store';
 import { expandGroups } from './groups';
-import { boundLabel, textContainer } from '../bound-text';
+import { boundLabel, rowMinimum, textContainer } from '../bound-text';
 import { arrowType, bindEndpoint, connectorPoints, isConnector, moveConnectorEndpoint, moveElbowSegment, setConnectorPoints, setConnectorRoute, snapEndpoint } from '../connectors';
 import { isNumberBlock } from '../formulas';
 import { NOTE_MIN_SIZE } from '../notes';
+import { axisTracks, cellAt, insideTable, isCellText, isTable, mergeRanges, MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, offsets, tablePoint, total, indexOfKey, type Axis, type Table } from '../table';
+import type { TableHover } from './store';
 const resizeDirections = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
 const maxShapeInteriorTextEditSize = 500;
 
@@ -21,6 +24,32 @@ export function mountGestures(a: Controller) {
     const elements = a.objects.editable();
     return snapshot(elements.filter(element => !boundLabel(element) || !elements.some(parent => parent.id === element.containerId)));
   };
+  /** The inner or far edge grid line under a point, as the index of the track before it. */
+  function trackLine(table: Table, p: Point) {
+    const local = tablePoint(table, p), tolerance = 5 / a.state.zoom, merges = mergeRanges(table.table);
+    const rows = offsets(table.table.rows), columns = offsets(table.table.columns);
+    const row = rows.findIndex((_, line) => line > 0 && line < rows.length - 1 && Math.abs(local.y - rows[line]) <= tolerance);
+    const column = columns.findIndex((_, line) => line > 0 && line < columns.length - 1 && Math.abs(local.x - columns[line]) <= tolerance);
+    const at = (list: number[], value: number) => list.findIndex((edge, line) => line > 0 && value < edge) - 1;
+    if (column > 0 && !merges.some(range => column > range.left && column <= range.right && at(rows, local.y) >= range.top && at(rows, local.y) <= range.bottom)) return { axis: 'column' as Axis, index: column - 1 };
+    if (row > 0 && !merges.some(range => row > range.top && row <= range.bottom && at(columns, local.x) >= range.left && at(columns, local.x) <= range.right)) return { axis: 'row' as Axis, index: row - 1 };
+  }
+  // An unselected table offers its lines unless it belongs to a group or a wider selection.
+  const canResizeLines = (table: Table) => !a.state.selected.has(table.id) && !table.groupIds.length;
+  /** What the table controls should offer for a pointer position, including the margin outside the table. */
+  function tableHover(p: Point): TableHover | null {
+    const s = a.state, reach = 32 / s.zoom, near = 8 / s.zoom;
+    for (const table of [...a.interactive()].reverse()) {
+      if (!isTable(table)) continue;
+      const local = tablePoint(table, p);
+      if (local.x < -reach || local.y < -reach || local.x > table.width + near || local.y > table.height + near) continue;
+      const rows = offsets(table.table.rows), columns = offsets(table.table.columns);
+      const line = (list: number[], value: number) => { const index = list.findIndex(edge => Math.abs(value - edge) <= near); return index < 0 ? null : index; };
+      const at = (list: number[], value: number) => Math.max(0, list.slice(0, -1).filter(edge => value >= edge).length - 1);
+      return { tableId: table.id, rowLine: line(rows, local.y), columnLine: line(columns, local.x), row: at(rows, local.y), column: at(columns, local.x) };
+    }
+    return null;
+  }
   let lastPointer: PointerEvent | null = null;
   let namePress: { id: string; start: Point; down: PointerEvent } | undefined;
   function startMove(element: Element, start: Point, event: PointerEvent) {
@@ -65,6 +94,13 @@ export function mountGestures(a: Controller) {
     const s = a.state, p = a.point(event);
     if (event.button === 0 && !s.space && s.editing?.formula) {
       const hit = textTarget(p);
+      const table = a.tables.owner(hit);
+      if (table) {
+        event.preventDefault();
+        const from = cellAt(table, p), start = a.numbers.pickCells(table, from);
+        if (start !== undefined) { a.canvas.setPointerCapture(event.pointerId); s.gesture = { kind: 'formula-cells', tableId: table.id, from, start }; }
+        return;
+      }
       const source = hit && a.numbers.sourceAt(hit);
       if (source) { event.preventDefault(); a.numbers.pick(source); return; }
     }
@@ -79,13 +115,13 @@ export function mountGestures(a: Controller) {
     if (s.tool === 'text' && !s.space && event.button === 0) {
       event.preventDefault();
       const note = clicked?.type === 'stickynote' ? clicked : clicked?.containerId ? s.elements.find(element => element.id === clicked.containerId && element.type === 'stickynote') : undefined;
-      a.text.edit(a.snap(p, event.ctrlKey || event.metaKey), note);
+      a.text.edit(a.snap(p, event.ctrlKey || event.metaKey), note ?? a.tables.owner(clicked));
       return;
     }
     a.canvas.focus({ preventScroll: true }); a.canvas.setPointerCapture(event.pointerId);
     if (s.tool === 'hand' || s.space || event.button === 1) { s.gesture = { kind: 'pan', start: { x: event.clientX, y: event.clientY }, pan: { ...s.pan } }; return; }
     if (s.tool === 'eraser') {
-      s.gesture = { kind: 'erase', snapshot: snapshot(s.elements) }; if (clicked) a.removeElements(new Set([clicked.id]), false); s.selected.clear(); return;
+      s.gesture = { kind: 'erase', snapshot: snapshot(s.elements) }; if (clicked) a.removeElements(new Set([a.tables.owner(clicked)?.id ?? clicked.id]), false); s.selected.clear(); return;
     }
     if (s.tool === 'selection') {
       if (a.selected().some(element => a.isLocked(element))) s.selected.clear();
@@ -113,8 +149,30 @@ export function mountGestures(a: Controller) {
         const selected = a.selected(), box = sceneBounds(selected);
         if (selected.length === 1 ? selected[0].type !== 'arrow' && pointInElementBounds(selected[0], p) : p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height) element = selected[0];
       }
-      if (element) startMove(element, p, event);
-      else {
+      // Inside a table that is already selected, the pointer works on cells and grid lines.
+      const resizable = element && isTable(element) && !event.altKey && insideTable(element, p) ? element : undefined;
+      const sole = !!resizable && s.selected.size === 1 && s.selected.has(resizable.id);
+      // Grid lines can be dragged straight away, without selecting the table first.
+      const line = resizable && (sole || canResizeLines(resizable) && !event.shiftKey) ? trackLine(resizable, p) : undefined;
+      if (resizable && line) {
+        if (!sole) { s.selected = new Set([resizable.id]); s.tableSelection = null; }
+        s.gesture = { kind: 'track', ...line, start: p, original: snapshot(resizable) }; return;
+      }
+      const table = sole ? resizable : undefined;
+      if (table) {
+        const cell = cellAt(table, p), selection = s.tableSelection;
+        const previous = event.shiftKey && selection?.tableId === table.id ? indexOfKey(table.table, selection.anchor) : undefined;
+        a.tables.select(table, previous ?? cell, cell);
+        s.gesture = { kind: 'cells', tableId: table.id, anchor: previous ?? cell };
+        if (innerWidth > 760) s.panel = true;
+        return;
+      }
+      s.tableSelection = null;
+      if (element) {
+        startMove(element, p, event);
+        // A click on a table highlights its cell at once; dragging still moves the table.
+        if (isTable(element) && s.gesture?.kind === 'move' && !event.shiftKey && !event.altKey && insideTable(element, p)) s.gesture.cell = cellAt(element, p);
+      } else {
         if (s.editingGroup) {
           const box = sceneBounds(s.elements.filter(element => element.groupIds.includes(s.editingGroup!)));
           if (p.x < box.x || p.x > box.x + box.width || p.y < box.y || p.y > box.y + box.height) s.editingGroup = null;
@@ -124,6 +182,11 @@ export function mountGestures(a: Controller) {
     } else {
       if (s.tool === 'stickynote' && event.pointerType === 'touch') event.preventDefault();
       const start = a.snap(p, s.tool === 'freedraw' || event.ctrlKey || event.metaKey), element = a.createDrawingElement(s.tool, start);
+      if (isTable(element)) {
+        s.gesture = { kind: 'draw-table', start, pressedAt: { x: event.clientX, y: event.clientY }, table: element, dragged: false };
+        s.selected.clear(); s.tableSelection = null; s.tableHover = null;
+        return;
+      }
       if (['line', 'arrow', 'freedraw'].includes(s.tool)) element.points = [[0, 0], [0, 0]];
       if (isConnector(element) && s.preferences.arrowBinding) {
         const snapped = snapWithHint(p);
@@ -135,6 +198,8 @@ export function mountGestures(a: Controller) {
   function updatePointer(event: PointerEvent, shiftKey = event.shiftKey, bypassGrid = event.ctrlKey || event.metaKey) {
     const s = a.state, gesture = s.gesture, p = a.point(event);
     if (!gesture) {
+      const hover = s.tool === 'selection' && !s.space && !s.editing && !s.tableMenu ? tableHover(p) : null;
+      if (!s.tableMenu && JSON.stringify(hover) !== JSON.stringify(s.tableHover)) s.tableHover = hover;
       if (['arrow', 'line'].includes(s.tool) && !s.space) snapWithHint(p);
       else s.connectorHint = null;
       if (s.tool === 'selection') {
@@ -147,11 +212,47 @@ export function mountGestures(a: Controller) {
           const direction = resizeDirections.at((resizeDirections.indexOf(handle.key) + step) % resizeDirections.length);
           s.cursor = `${direction}-resize`;
         } else s.cursor = element ? 'move' : 'default';
+        const table = !handle && element ? a.tables.owner(element) : undefined;
+        if (table && insideTable(table, p)) {
+          const sole = s.selected.size === 1 && s.selected.has(table.id);
+          const line = sole || canResizeLines(table) ? trackLine(table, p) : undefined;
+          if (line) s.cursor = line.axis === 'row' ? 'row-resize' : 'col-resize';
+          else if (sole) s.cursor = 'cell';
+        }
       }
       return;
     }
-    if (gesture.kind === 'pan') s.pan = { x: gesture.pan.x + event.clientX - gesture.start.x, y: gesture.pan.y + event.clientY - gesture.start.y };
-    else if (gesture.kind === 'draw') {
+    if (gesture.kind === 'cells') {
+      const table = a.tables.table(gesture.tableId);
+      if (table) a.tables.select(table, gesture.anchor, cellAt(table, p));
+    } else if (gesture.kind === 'formula-cells') {
+      const table = a.tables.table(gesture.tableId);
+      if (table) a.numbers.pickCells(table, gesture.from, cellAt(table, p), gesture.start);
+    } else if (gesture.kind === 'track') {
+      const { original, axis, index, start } = gesture, element = a.tables.table(original.id)!;
+      Object.assign(element, snapshot(original));
+      const move = rotatePoint({ x: p.x - start.x, y: p.y - start.y }, { x: 0, y: 0 }, -original.angle);
+      // The line trades space between its two neighbors, so the table's edges stay where they are.
+      const list = axisTracks(element.table, axis), before = list[index], after = list[index + 1];
+      const texts = [...a.tables.texts(element).values()];
+      const minimum = (track: number) => axis === 'row' ? rowMinimum(element, texts, track, a.ctx) : MIN_COLUMN_WIDTH;
+      const delta = Math.max(Math.min(0, minimum(index) - before.size), Math.min(Math.max(0, after.size - minimum(index + 1)), axis === 'row' ? move.y : move.x));
+      before.size += delta; after.size -= delta;
+    } else if (gesture.kind === 'pan') s.pan = { x: gesture.pan.x + event.clientX - gesture.start.x, y: gesture.pan.y + event.clientY - gesture.start.y };
+    else if (gesture.kind === 'draw-table') {
+      const { pressedAt, start, table } = gesture;
+      // Measure drag intent in screen pixels before applying grid snapping.
+      if (!gesture.dragged && Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) < 5) return;
+      gesture.dragged = true;
+      const end = a.snap(p, bypassGrid), dx = end.x - start.x, dy = end.y - start.y;
+      const { columns, rows } = table.table;
+      const columnWidth = Math.max(MIN_COLUMN_WIDTH, Math.abs(dx) / columns.length);
+      const rowHeight = Math.max(MIN_ROW_HEIGHT, Math.abs(dy) / rows.length);
+      for (const column of columns) column.size = columnWidth;
+      for (const row of rows) row.size = rowHeight;
+      const width = total(columns), height = total(rows);
+      Object.assign(table, { width, height, x: dx < 0 ? start.x - width : start.x, y: dy < 0 ? start.y - height : start.y });
+    } else if (gesture.kind === 'draw') {
       const element = s.elements.find(e => e.id === gesture.id)!, end = a.snap(p, bypassGrid || element.type === 'freedraw');
       let dx = end.x - gesture.start.x, dy = end.y - gesture.start.y;
       if (element.type === 'stickynote' ? !shiftKey : shiftKey) {
@@ -205,6 +306,11 @@ export function mountGestures(a: Controller) {
       setConnectorPoints(element, points);
     } else if (gesture.kind === 'move') {
       let dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
+      if (gesture.cell) {
+        // A shaky click must not nudge the table.
+        if (Math.hypot(dx, dy) * s.zoom < 4) return;
+        delete gesture.cell;
+      }
       const horizontal = Math.abs(dx) > Math.abs(dy);
       if (s.grid && !bypassGrid) {
         if (Math.hypot(dx, dy) * s.zoom < 3) dx = dy = 0;
@@ -325,13 +431,13 @@ export function mountGestures(a: Controller) {
     } else if (gesture.kind === 'marquee') {
       gesture.current = p; const left = Math.min(gesture.start.x, p.x), top = Math.min(gesture.start.y, p.y), right = Math.max(gesture.start.x, p.x), bottom = Math.max(gesture.start.y, p.y);
       s.selected = new Set(gesture.initial);
-      for (const element of a.interactive()) { const b = bounds(element); if ((!s.editingGroup || element.groupIds.includes(s.editingGroup)) && b.x >= left && b.y >= top && b.x + b.width <= right && b.y + b.height <= bottom) s.selected.add(element.id); }
+      for (const element of a.interactive()) { if (isCellText(element)) continue; const b = bounds(element); if ((!s.editingGroup || element.groupIds.includes(s.editingGroup)) && b.x >= left && b.y >= top && b.x + b.width <= right && b.y + b.height <= bottom) s.selected.add(element.id); }
       s.selected = expandGroups(s.elements, s.selected, s.editingGroup);
-    } else if (gesture.kind === 'erase') { const element = pick(p); if (element) a.removeElements(new Set([element.id]), false); }
+    } else if (gesture.kind === 'erase') { const element = pick(p); if (element) a.removeElements(new Set([a.tables.owner(element)?.id ?? element.id]), false); }
   }
   function updateGeometry() {
     const gesture = a.state.gesture;
-    if (!gesture) return;
+    if (!gesture || gesture.kind === 'draw-table') return;
     if (gesture.kind === 'move' || gesture.kind === 'resize' || gesture.kind === 'rotate') a.rebindConnectors(gesture.originals);
     a.syncGeometry();
   }
@@ -358,7 +464,7 @@ export function mountGestures(a: Controller) {
     const shift = event.key === 'Shift';
     if (!shift && (!a.state.grid || !['Control', 'Meta'].includes(event.key) || lastPointer.type !== 'pointermove')) return;
     const gesture = a.state.gesture;
-    if (gesture?.kind === 'endpoint' || gesture?.kind === 'bend' || gesture?.kind === 'move' || gesture?.kind === 'resize' || shift && gesture?.kind === 'rotate' || gesture?.kind === 'draw' && a.state.elements.find(e => e.id === gesture.id)?.type !== 'freedraw') {
+    if (gesture?.kind === 'endpoint' || gesture?.kind === 'bend' || gesture?.kind === 'move' || gesture?.kind === 'resize' || shift && gesture?.kind === 'rotate' || !shift && gesture?.kind === 'draw-table' || gesture?.kind === 'draw' && a.state.elements.find(e => e.id === gesture.id)?.type !== 'freedraw') {
       updatePointer(lastPointer, shift && type === 'keydown' || event.shiftKey, event.ctrlKey || event.metaKey);
       updateGeometry();
     }
@@ -366,17 +472,26 @@ export function mountGestures(a: Controller) {
   for (const type of ['pointerup', 'pointercancel'] as const) a.listen(a.root, type, event => {
     if (namePress && namePress.down.pointerId === event.pointerId) namePress = undefined;
     if (event.target !== a.canvas) return;
+    if (type === 'pointerup' && a.state.gesture?.kind === 'draw-table') updatePointer(event);
     a.finishGesture(type === 'pointercancel');
     lastPointer = null;
   });
   a.listen(a.canvas, 'contextmenu', event => {
-    event.preventDefault(); if (a.state.editing?.formula) return; a.objects.openMenu(event.clientX, event.clientY, a.point(event));
+    event.preventDefault(); if (a.state.editing?.formula) return;
+    // Right clicking the selected cells opens their menu instead of the object menu.
+    const cells = activeCells(a.state), p = a.point(event);
+    if (cells && insideTable(cells.table, p)) {
+      const { row, column } = cellAt(cells.table, p), { range } = cells;
+      if (row >= range.top && row <= range.bottom && column >= range.left && column <= range.right) { a.state.tableMenu = { axis: 'column', x: event.clientX, y: event.clientY }; return; }
+    }
+    a.objects.openMenu(event.clientX, event.clientY, a.point(event));
   });
   a.listen(a.canvas, 'dblclick', event => {
     if (a.state.editing?.formula || !['selection', 'text'].includes(a.state.tool)) return;
     const p = a.point(event), target = a.state.tool === 'selection' ? textTarget(p) : undefined;
     const member = target && boundLabel(target) ? a.state.elements.find(element => element.id === target.containerId) ?? target : target;
     if (member && !a.isLocked(member) && a.objects.enterGroup(member.id)) { event.preventDefault(); return; }
+    if (member && isTable(member) && a.state.tool === 'selection') { event.preventDefault(); if (!a.isLocked(member)) a.text.editCell(member, cellAt(member, p)); return; }
     if (target && target.type !== 'text' && !textContainer(target)) return;
     event.preventDefault();
     if (member && member.type !== 'stickynote' && textContainer(member)) {

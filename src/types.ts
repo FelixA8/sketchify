@@ -1,7 +1,9 @@
 import type { NumberBlockData } from './formulas';
 import type { FormulaTextData } from './formula-text';
+import type { TableData } from './table';
+import type { CellFormula } from './formulas';
 
-export type Tool = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line' | 'freedraw' | 'text' | 'stickynote' | 'frame' | 'eraser';
+export type Tool = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line' | 'freedraw' | 'text' | 'stickynote' | 'table' | 'frame' | 'eraser';
 export interface Point { x: number; y: number }
 export interface Box extends Point { width: number; height: number }
 export interface Roundness { type: number; value?: number }
@@ -22,6 +24,8 @@ export interface Element extends Box, Style, TextModel {
   baseHeight?: number;
   numberBlock?: NumberBlockData;
   formulaText?: FormulaTextData;
+  table?: TableData;
+  cell?: CellFormula;
   baseFontSize?: number | null;
   textWidth?: number;
   verticalAlign?: 'top' | 'middle' | 'bottom';
