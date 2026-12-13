@@ -23,6 +23,9 @@ export function Menu() {
     <div className="menu-heading">Canvas background</div><div className="canvas-colors swatches">{CANVAS_BACKGROUNDS.map(option => <button key={option.light} className="swatch" style={{ '--color': option[s.theme] } as CSSProperties} data-background={option.light} aria-label={`Canvas ${option[s.theme]}`} aria-pressed={s.background.toLowerCase() === option.light} onClick={() => run(a => { a.state.background = option.light; a.persistence.schedule(); })} />)}</div>
     <hr className="menu-separator" />
     <MenuItem action="help" label="Keyboard shortcuts" glyph="help" shortcut="?" />
+    <a className="menu-item" href="/docs" target="_blank" rel="noopener noreferrer" aria-label="Documentation (opens in a new tab)">
+      <Icon name="help" />Documentation
+    </a>
     <a className="menu-item" href="https://forms.gle/AtpuDWgYtMiseJzE8" target="_blank" rel="noopener noreferrer" aria-label="Share your experience (opens in a new tab)">
       <Icon name="arrow" />Share your experience
     </a>

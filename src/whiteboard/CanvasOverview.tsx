@@ -1,3 +1,4 @@
+import { isCellText } from '../table';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { sceneBounds, unrotatedBounds } from '../scene';
 import type { Element } from '../types';
@@ -29,7 +30,7 @@ export function CanvasProperties() {
     <details open><summary>General</summary>
       <h3>Version</h3><p className="canvas-version">Sketchify {version}</p>
       <h3>Storage</h3><dl className="canvas-measurements"><dt>Scene</dt><dd>{bytes(sceneSize)}</dd><dt>Total</dt><dd>{bytes(totalSize)}</dd></dl>
-      <h3>Scene</h3><dl className="canvas-measurements"><dt>Shapes</dt><dd>{s.elements.length}</dd></dl>
+      <h3>Scene</h3><dl className="canvas-measurements"><dt>Shapes</dt><dd>{s.elements.filter(element => !isCellText(element)).length}</dd></dl>
       <Measurements elements={s.elements} scene />
     </details>
     <details open className="selection-measurements"><summary>{selected.length > 1 ? 'Selection' : 'Shape'}</summary>

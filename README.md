@@ -2,6 +2,8 @@
 
 A private, local-first drawing app built with Next.js, React, and TypeScript. Shapes use Excalidraw's source-pinned renderer, bundled with the original drawing dependencies. Drawing data stays in browser storage and exported files, unless you create a share link, which uploads an encrypted snapshot.
 
+Open [Sketchify Docs](https://trysketchify.vercel.app/docs) for feature guides and the formula reference, or visit `/docs` on a local build.
+
 ## Run locally
 
 Use Node.js **20.19+, 22.12+, or 24+** and npm. Install the locked dependencies once:
@@ -71,6 +73,22 @@ Double-click text to edit it. Select a phrase and use **B**, **I**, **U**, or **
 Drag a text box's left or right side handle to set its width and wrap its content without changing the font size. You can also enter a width in pixels in the text properties, or choose **Fit text** to restore automatic width. Corner handles scale the text and its box together. Wrapping width survives autosave and editable export; PNG and SVG use the same wrapped layout. Other Excalidraw readers may ignore the `textWidth` extension.
 
 Ctrl/Cmd-click linked canvas text to open its destination. The link form can apply, change, remove, or open web/email links. Formatting and links survive autosave, duplication, internal copy/paste, and editable export. SVG retains clickable links; PNG retains their appearance. Inline formatting uses the `textSpans` extension, which other Excalidraw readers may display as plain text.
+
+## Canvas and table formulas
+
+Start a table cell or canvas text with `=` to enter a formula. To include a result in a longer label, wrap the formula in brackets, as in `Total [=ROUND(project_cost,2)]`. Use addresses like `A1:A5` inside a table and qualify them with the table name elsewhere, as in `=SUM(budget.A1:A5)`.
+
+| Category | Functions |
+| --- | --- |
+| Totals and statistics | `SUM`, `MIN`, `MAX`, `AVERAGE`, `COUNT`, `PRODUCT`, `SUMSQ`, `MEDIAN`, `LARGE`, `SMALL`, `STDEV.S`, `STDEV.P`, `VAR.S`, `VAR.P` |
+| Math | `ABS`, `SIGN`, `INT`, `TRUNC`, `MOD`, `POWER`, `SQRT`, `EXP`, `LN`, `LOG`, `LOG10`, `PI` |
+| Rounding | `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `CEILING.MATH`, `FLOOR.MATH` |
+| Logic | `IF`, `IFERROR`, `AND`, `OR`, `XOR`, `NOT` |
+| Conditional totals | `COUNTIF`, `SUMIF`, `AVERAGEIF` |
+
+Comparisons (`=`, `<>`, `<`, `<=`, `>`, `>=`) and logical functions return `1` for true and `0` for false. `IF` selects a numeric result, as in `=IF(A1>=10,A1,0)`.
+
+`COUNTIF(range,criterion)`, `SUMIF(range,criterion,[sum_range])`, and `AVERAGEIF(range,criterion,[average_range])` accept numbers, numeric expressions, and quoted criteria such as `">=10"` or `"Open*"`. Text matching ignores case. Use `*` for any sequence, `?` for one character, and `~` to escape a wildcard. For example, `=SUMIF(A1:A5,"Open*",B1)` sums the corresponding amounts in `B1:B5`. The result range must fit inside its table.
 
 ## Architecture
 

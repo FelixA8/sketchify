@@ -4,7 +4,7 @@ import { editFormulaText, inlineFormulas, singleFormulaInput } from '../formula-
 import type { Element } from '../types';
 import { useBoard } from './context';
 import { layerModel } from './layers';
-import { formulaSuggestions } from './number-session';
+import { formulaSuggestions, referenceName } from './number-session';
 import { Icon } from './Icon';
 
 export function FormulaSuggestions() {
@@ -30,7 +30,7 @@ export function FormulaSuggestions() {
     {!!suggestions.length && <ul className="number-options" id="formula-options" role="listbox" aria-label="Formula references">
       {suggestions.map((item, i) => <li ref={i === active ? option : undefined} key={item.id} id={`formula-option-${i}`}
         role="option" aria-selected={i === active} onClick={() => run(a => a.numbers.pick(item))}>
-        <code>{item.numberBlock.name}</code>
+        <code>{referenceName(item)}</code>
         {hidden.has(item.id) && <span>Hidden</span>}
       </li>)}
     </ul>}

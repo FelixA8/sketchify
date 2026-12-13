@@ -7,6 +7,7 @@ import { defaultProjectName } from './project-name';
 import { blankPage, type CanvasPage, type Layers, type PageScene } from './project';
 import type { FlowchartPreview } from './flowchart';
 import { NOTE_BACKGROUND, NOTE_INK } from '../notes';
+import type { Axis, CellIndex, Table } from '../table';
 enableMapSet();
 export const DEFAULT_PREFERENCES = { minimap: false, canvasProperties: false, arrowBinding: true, toolbarHints: true, zenMode: false };
 export const DEFAULT_NOTE_STYLE: Style = { ...DEFAULT_STYLE, backgroundColor: NOTE_BACKGROUND, strokeColor: NOTE_INK, fillStyle: 'solid', roughness: 0, textAlign: 'center' };
@@ -15,18 +16,26 @@ export type IconTextSize = 'small' | 'medium' | 'large';
 export type Gesture =
   | { kind: 'pan'; start: Point; pan: Point }
   | { kind: 'draw'; start: Point; id: string }
+  | { kind: 'draw-table'; start: Point; pressedAt: Point; table: Table; dragged: boolean }
   | { kind: 'endpoint'; end: 'startBinding' | 'endBinding'; originals: Element[] }
   | { kind: 'bend'; start: Point; anchor: Point; index: number; original: Element }
-  | { kind: 'move'; start: Point; anchor: Point; originals: Element[]; followers: Element[]; duplicate?: { ids: string[]; selection: Set<string>; editingGroup: string | null } }
+  | { kind: 'move'; start: Point; anchor: Point; originals: Element[]; followers: Element[]; duplicate?: { ids: string[]; selection: Set<string>; editingGroup: string | null }; cell?: CellIndex }
   | { kind: 'resize'; start: Point; sideAnchor?: Point; handle: string; box: Box; angle: number; originals: Element[]; followers: Element[] }
   | { kind: 'rotate'; center: Point; startAngle: number; initialAngle: number; delta: number; box: Box; originals: Element[]; followers: Element[] }
   | { kind: 'marquee'; start: Point; current: Point; initial: Set<string> }
-  | { kind: 'erase'; snapshot: Element[] };
+  | { kind: 'erase'; snapshot: Element[] }
+  | { kind: 'cells'; tableId: string; anchor: CellIndex }
+  | { kind: 'track'; axis: Axis; index: number; start: Point; original: Element }
+  | { kind: 'formula-cells'; tableId: string; from: CellIndex; start: number };
 export interface ClipboardOrigin { projectId: string; pageId: string }
 export interface CanvasClipboard { type: 'sketchify-clipboard'; elements: Element[]; origin?: ClipboardOrigin }
 export interface FormulaDraft { start: number; end: number; inline?: { start: number; end: number }; active: number; picked?: true }
 export interface FormulaEditData { references: FormulaReference[]; formats: InlineResultFormat[]; format?: NumberBlockData['format'] }
 export interface PickedFormulaName { name: string; targetId: string }
+// Cell keys, so a selection stays on the same cells when rows and columns change.
+export interface TableSelection { tableId: string; anchor: string; focus: string }
+// The grid line or cell under the pointer; `row` and `column` count lines.
+export interface TableHover { tableId: string; rowLine: number | null; columnLine: number | null; row: number; column: number }
 export interface State {
   restored: boolean;
   projectId?: string;
@@ -39,12 +48,14 @@ export interface State {
   panel: boolean; gesture: Gesture | null; space: boolean; clipboard: CanvasClipboard | null; name: string;
   editing: { id: string; element: Element; fresh: boolean; container?: Element; formula?: FormulaDraft; formulaData: FormulaEditData; pickedNames?: Map<string, PickedFormulaName>; literalPrefix?: '=' | "'=" } | null;
   frameEditing: string | null;
+  tableSelection: TableSelection | null; tableHover: TableHover | null;
   numberHint: string | null;
   editingGroup: string | null;
   connectorHint: Point | null;
   flowchart: FlowchartPreview | null;
   menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'delete-page' | 'share' | null;
   contextMenu: { x: number; y: number; point: Point } | null; styleClipboard: Style | null;
+  tableMenu: { axis: Axis; x: number; y: number } | null;
   objectLink: { ids: string[]; value: string; error: string } | null;
   saveState: string; toast: { message: string; error: boolean } | null;
   marks: Marks; linkTarget: string | null; linkURL: string; linkError: string;
@@ -60,9 +71,9 @@ export function initialState(width = 1440): State {
     noteStyle: { ...DEFAULT_NOTE_STYLE },
     pan: { x: 0, y: 0 }, zoom: 1, background: '#ffffff', theme: 'light', grid: false,
     preferences: { ...DEFAULT_PREFERENCES }, menuPage: 'main', iconTextSize: 'medium',
-    panel: width > 760, gesture: null, space: false, clipboard: null, numberHint: null, name: defaultProjectName(), editing: null, frameEditing: null, editingGroup: null, connectorHint: null,
+    panel: width > 760, gesture: null, space: false, clipboard: null, numberHint: null, name: defaultProjectName(), editing: null, frameEditing: null, tableSelection: null, tableHover: null, editingGroup: null, connectorHint: null,
     flowchart: null, menu: false, dialog: null, saveState: 'Saved on this device', toast: null,
-    contextMenu: null, styleClipboard: null, objectLink: null,
+    contextMenu: null, tableMenu: null, styleClipboard: null, objectLink: null,
     marks: {}, linkTarget: null, linkURL: '', linkError: '', canUndo: false, canRedo: false, cursor: null, importInfo: { skipped: 0, count: 0 },
   };
 }
@@ -111,7 +122,7 @@ export function createStore(initial = initialState()) {
     },
     travel(direction: 'undo' | 'redo') {
       const h = history();
-      this.change(s => { Object.assign(s, h[direction]()); s.selected.clear(); s.editingGroup = null; s.canUndo = h.canUndo; s.canRedo = h.canRedo; });
+      this.change(s => { Object.assign(s, h[direction]()); s.selected.clear(); s.tableSelection = null; s.tableHover = null; s.editingGroup = null; s.canUndo = h.canUndo; s.canRedo = h.canRedo; });
     },
   };
 }

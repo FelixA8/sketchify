@@ -6,10 +6,17 @@ import { expandGroups } from './groups';
 import { finishFlowchart, isFlowchartDirection, previewFlowchart } from './flowchart';
 import { selectedText } from './text-session';
 import { GRID_SIZE } from '../grid';
+import { activeCells } from './table-session';
 export function mountKeyboard(a: Controller) {
   const typing = (target = document.activeElement) => target instanceof HTMLElement && (target === a.get('text-editor') || target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
   for (const type of ['copy', 'cut'] as const) a.listen(document, type, event => {
     if (typing() || a.state.dialog || !a.state.selected.size) return;
+    if (activeCells(a.state)) {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/plain', a.tables.copyText()); event.preventDefault();
+      if (type === 'cut') a.tables.clear();
+      return;
+    }
     if (type === 'cut' && a.objects.selected().some(element => a.isLocked(element))) return;
     if (!event.clipboardData) return;
     event.clipboardData.setData('text/plain', JSON.stringify(a.objects.clipboardPayload())); event.preventDefault();
@@ -22,7 +29,9 @@ export function mountKeyboard(a: Controller) {
     if (!images.length) images.push(...[...(data.files || [])].filter(file => IMAGE_TYPES.includes(file.type)));
     if (images.length) { event.preventDefault(); void a.images.paste(images); return; }
     const text = data.getData('text/plain'); if (!text) return;
-    if (a.objects.pasteDrawing(text)) { event.preventDefault(); return; }
+    // Selected cells take any text; otherwise copied drawings win over spreadsheet text.
+    if (activeCells(a.state) && a.tables.paste(text)) { event.preventDefault(); return; }
+    if (a.objects.pasteDrawing(text) || a.tables.paste(text)) { event.preventDefault(); return; }
     const p = a.world(a.width / 2, a.height / 2), element = { ...a.createDrawingElement('text', p), text: text.slice(0, 10000) };
     a.measure(element); a.state.elements.push(element); a.state.selected = new Set([element.id]); a.commit(); event.preventDefault();
   });
@@ -30,6 +39,22 @@ export function mountKeyboard(a: Controller) {
     if (event.defaultPrevented || (event.target instanceof HTMLElement && typing(event.target)) || typing() || a.state.dialog) return;
     const s = a.state, key = event.key.toLowerCase(), command = event.metaKey || event.ctrlKey;
     if (key === 'escape' && finishFlowchart(a, true)) { event.preventDefault(); return; }
+    if (s.tableMenu) { if (key === 'escape') { event.preventDefault(); s.tableMenu = null; a.canvas.focus(); } return; }
+    // Selected cells take typing and navigation keys, as in a spreadsheet.
+    if (activeCells(s) && !s.space && !(document.activeElement as HTMLElement)?.closest('button, summary')) {
+      const arrow = ({ arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] } as Record<string, [number, number]>)[key];
+      let handled = true;
+      if (command && !event.altKey && (key === 'b' || key === 'i' || key === 'u')) a.tables.toggleMark(({ b: 'bold', i: 'italic', u: 'underline' } as const)[key]);
+      else if (command || event.altKey) handled = false;
+      else if (arrow) a.tables.move(...arrow, event.shiftKey);
+      else if (key === 'tab') a.tables.advance(event.shiftKey ? -1 : 1);
+      else if (key === 'enter' || key === 'f2') a.tables.edit();
+      else if (key === 'escape') s.tableSelection = null;
+      else if (key === 'delete' || key === 'backspace') a.tables.clear();
+      else if (event.key.length === 1 && key !== ' ') a.tables.edit(event.key);
+      else handled = false;
+      if (handled) { event.preventDefault(); return; }
+    }
     if (command && !event.shiftKey && !event.altKey && isFlowchartDirection(event.key)) {
       if (previewFlowchart(a, event.key)) event.preventDefault();
       return;

@@ -1,5 +1,5 @@
 import {
-  bindFormula, editFormula, evaluateFormula, formatFormulaResult, readFormulaReferences, readResultFormat,
+  bindFormula, editFormula, evaluateFormula, formatFormulaResult, isNumberBlock, readFormulaReferences, readResultFormat,
   replaceFormulaText, type FormulaReference, type FormulaResult, type ResultFormat,
 } from './formulas';
 import { normalizeTextSpans } from './scene';
@@ -15,14 +15,13 @@ export interface FormulaTextData {
 }
 
 export function inlineFormulas(text: string): TextRange[] {
-  return [...text.matchAll(/\[=[^[\]\r\n]*\]/g)].map(match => ({ start: match.index, end: match.index + match[0].length }));
+  return [...text.matchAll(/\[=(?:"(?:[^"\r\n]|"")*"(?!")|[^"[\]\r\n])*\]/g)]
+    .map(match => ({ start: match.index, end: match.index + match[0].length }));
 }
 
 export function singleFormulaRange(text: string): TextRange | undefined {
-  const trimmed = text.trim();
-  if (!/^\[=[^[\]\r\n]*\]$/.test(trimmed)) return;
-  const start = text.length - text.trimStart().length;
-  return { start, end: start + trimmed.length };
+  const [range] = inlineFormulas(text);
+  if (range && range.start === text.length - text.trimStart().length && range.end === text.trimEnd().length) return range;
 }
 
 function referencesWithin(references: FormulaReference[], start: number, end: number) {
@@ -78,6 +77,15 @@ export function editFormulaText(data: FormulaTextData, elements: Element[]): For
     formats = replaceFormulaText(formats, start, end, name.length);
   }
   return { source, references, formats };
+}
+
+/** Respells every stored reference after a rename or a change to a table's rows and columns. */
+export function rewriteReferences(elements: Element[]) {
+  for (const element of elements) {
+    if (isNumberBlock(element)) Object.assign(element.numberBlock, editFormula(element.numberBlock.input, element.numberBlock.references, elements));
+    if (element.cell) Object.assign(element.cell, editFormula(element.cell.input, element.cell.references, elements, element.containerId!));
+    if (element.formulaText) element.formulaText = editFormulaText(element.formulaText, elements);
+  }
 }
 
 export function renderFormulaText(data: FormulaTextData, results: ReadonlyMap<string, FormulaResult>, scalarResult?: FormulaResult): TextModel {

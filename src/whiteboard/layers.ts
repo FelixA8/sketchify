@@ -15,7 +15,7 @@ export function layerModel(elements: Element[], settings: Layers): LayerModel {
   const byId = new Map(elements.map(element => [element.id, element]));
   const relativeGroups = new Map(elements.map(element => [element.id, element.groupIds.filter(group => !byId.get(element.frameId ?? '')?.groupIds.includes(group))]));
   elements.forEach((element, order) => {
-    nodes.set(elementKey(element.id), { key: elementKey(element.id), element, name: (isNumberBlock(element) ? element.numberBlock.name : element.name) || (element.type === 'text' ? element.text.replace(/\s+/g, ' ').slice(0, 80) : '') || (element.type === 'freedraw' ? 'Drawing' : element.type === 'stickynote' ? 'Sticky note' : element.type[0].toUpperCase() + element.type.slice(1)), parent: null, children: [], order });
+    nodes.set(elementKey(element.id), { key: elementKey(element.id), element, name: (isNumberBlock(element) ? element.numberBlock.name : element.table?.name ?? element.name) || (element.type === 'text' ? element.text.replace(/\s+/g, ' ').slice(0, 80) : '') || (element.type === 'freedraw' ? 'Drawing' : element.type === 'stickynote' ? 'Sticky note' : element.type[0].toUpperCase() + element.type.slice(1)), parent: null, children: [], order });
     for (const group of element.groupIds) if (!nodes.has(groupKey(group))) nodes.set(groupKey(group), { key: groupKey(group), group, name: 'Group', parent: null, children: [], order });
   });
   for (const node of nodes.values()) {

@@ -1,5 +1,5 @@
 import { isNumberBlock } from '../formulas';
-import { flattenNumberBlocks } from '../number-blocks';
+import { flattenNumberBlocks, flattenTables } from '../number-blocks';
 import { exportScene, importScene, sceneBounds, unrotatedBounds } from '../scene';
 import { svg as textSVG } from '../text';
 import { renderPaths } from '../strokes';
@@ -70,7 +70,7 @@ export class FileActions {
     if (!elements.length) { a.toast('No visible elements to export. Show a layer or change the export scope.', true); return; }
     if (format === 'json') {
       const blocks = new Set(elements.filter(element => element.type === 'rectangle' && isNumberBlock(element)).map(block => block.id));
-      const staticElements = flattenNumberBlocks(elements, a.ctx, true);
+      const staticElements = flattenTables(flattenNumberBlocks(elements, a.ctx, true));
       const layers = { ...a.state.layers };
       for (const element of staticElements) if (blocks.has(element.id)) {
         const layer = layers[elementKey(element.id)];

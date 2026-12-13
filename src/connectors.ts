@@ -2,7 +2,7 @@ import { bounds, rotatePoint, segmentDistance, unrotatedBounds } from './scene';
 import type { ArrowType, Element, EndpointBinding, Point } from './types';
 
 export const isConnector = (element: Element) => element.type === 'line' || element.type === 'arrow';
-const isTarget = (element: Element) => ['rectangle', 'ellipse', 'diamond', 'stickynote'].includes(element.type) || element.type === 'text' && !element.containerId;
+const isTarget = (element: Element) => ['rectangle', 'ellipse', 'diamond', 'stickynote', 'table'].includes(element.type) || element.type === 'text' && !element.containerId;
 export const bindingKeys = ['startBinding', 'endBinding'] as const;
 
 export function arrowType(element: Element): ArrowType {

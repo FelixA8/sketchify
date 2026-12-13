@@ -22,7 +22,7 @@ export function activatePage(s: State, id: string) {
   if (!page) return;
   s.pages = pages; s.activePageId = id;
   s.elements = page.elements; s.layers = page.layers; s.background = page.background; s.pan = page.pan; s.zoom = page.zoom;
-  s.selected.clear(); s.editingGroup = null; s.gesture = null; s.editing = null; s.frameEditing = null; s.numberHint = null;
+  s.selected.clear(); s.editingGroup = null; s.tableSelection = null; s.tableHover = null; s.gesture = null; s.editing = null; s.frameEditing = null; s.numberHint = null;
   s.connectorHint = null; s.flowchart = null; s.contextMenu = null; s.cursor = null;
 }
 export function readProject(raw: unknown): { project: Project; skipped: number } {

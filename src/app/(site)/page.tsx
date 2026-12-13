@@ -24,6 +24,7 @@ export default function HomePage() {
         <nav className={styles.nav} aria-label="Main navigation">
           <a href="#drawing-tools">Drawing tools</a>
           <Link href="/templates">Templates</Link>
+          <Link href="/docs">Docs</Link>
           <a href="#contacts">Contacts</a>
         </nav>
         <Link href="/app" prefetch={false} className={styles.headerButton}>Open whiteboard</Link>
@@ -104,6 +105,7 @@ export default function HomePage() {
           <div>
             <h2>Resources</h2>
             <ul>
+              <li><Link href="/docs">Documentation</Link></li>
               <li><a href={repositoryUrl}>GitHub repository</a></li>
               <li><a href="/examples/launch-plan.sketchify" download>Editable example</a></li>
             </ul>

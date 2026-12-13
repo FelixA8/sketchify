@@ -4,7 +4,6 @@ import { layerAncestors, layerMembers, layerModel, moveLayer } from './layers';
 import { copyElements } from './object-actions';
 import { snapshot } from './store';
 import { uid } from '../scene';
-import { funnelForecast } from '../number-blocks';
 import type { Element } from '../types';
 
 export class WorkspaceActions {
@@ -21,7 +20,6 @@ export class WorkspaceActions {
     let number = 1; while (s.pages.some(page => page.name === `Page ${number}`)) number++;
     const page = blankPage(`Page ${number}`); s.pages.push(page); this.switchPage(page.id);
   }
-  addFunnelForecast() { this.addTemplatePage('Funnel forecast', funnelForecast()); }
   addTemplatePage(base: string, elements: Element[]) {
     this.finish();
     const s = this.app.state, [first] = s.pages;

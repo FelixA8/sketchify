@@ -15,7 +15,7 @@ function Pointer({ down = false }: { down?: boolean }) {
 export function Onboarding() {
   const { state: s, run } = useBoard();
   const openShortcut = useSyncExternalStore(subscribePlatform, commandKey, serverCommandKey);
-  const empty = s.elements.length === 0;
+  const empty = s.elements.length === 0 && !(s.gesture?.kind === 'draw-table' && s.gesture.dragged);
   const drawing = s.tool !== 'selection' || !!s.gesture || s.space || !!s.editing;
   const workspaceOpen = s.sidebar && !s.preferences.zenMode;
   return <div className="onboarding" data-workspace-open={workspaceOpen}>

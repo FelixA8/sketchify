@@ -381,6 +381,7 @@
 
 @media (max-width: 430px) {
   .shell { width: calc(100% - 24px); }
+  .nav { flex-wrap: wrap; gap: 0 14px; }
   .site .brand { gap: 5px; font-size: 1.35rem; }
   .header .brand img { width: 29px; height: 29px; }
   .site .headerButton { padding-inline: 9px; font-size: .93rem; }
