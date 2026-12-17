@@ -12,8 +12,12 @@ import type { Project } from '../whiteboard/project';
 import { initialState } from '../whiteboard/store';
 
 export default function Preview({ project }: { project: Project }) {
-  const ref = useRef<HTMLCanvasElement>(null);
   const page = project.pages.find(item => item.id === project.activePageId) ?? project.pages[0];
+  return <ScenePreview page={page} />;
+}
+
+export function ScenePreview({ page }: { page: Pick<Project['pages'][number], 'background' | 'elements' | 'layers'> }) {
+  const ref = useRef<HTMLCanvasElement>(null);
   const background = exportBackground(page.background, false);
 
   useEffect(() => {

@@ -267,7 +267,7 @@ test('production drawing interactions make no external requests', async ({ page 
   expect(requests.filter(url => !url.startsWith('http://127.0.0.1:3000/') && !url.startsWith('blob:') && !url.startsWith('data:'))).toEqual([]);
   await page.screenshot({ path: 'artifacts/next-desktop.png' });
 });
-test('library removal preserves saved drawings and clipboard reuse on desktop and mobile', async ({ page }) => {
+test('legacy library data preserves saved drawings and clipboard reuse on desktop and mobile', async ({ page }) => {
   await seedStorage(page, { elements: [{ id: 'existing', type: 'rectangle', x: 500, y: 280, width: 160, height: 100, seed: 17 }] }, {
     'sketchify.library.v1': '{invalid legacy data',
   });
@@ -275,7 +275,7 @@ test('library removal preserves saved drawings and clipboard reuse on desktop an
   const original = (await saved(page)).elements[0];
   for (const width of [1440, 375]) {
     await page.setViewportSize({ width, height: 900 }); await page.reload(); await saved(page);
-    await expect(page.getByRole('button', { name: /library/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Personal component library' })).toBeVisible();
     await expect(page.locator('#library')).toHaveCount(0);
     await page.locator('#canvas').focus(); await page.keyboard.press('ControlOrMeta+a');
     if (width === 375) await page.getByRole('button', { name: 'Toggle style panel' }).click();

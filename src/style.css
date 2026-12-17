@@ -58,6 +58,10 @@
 .select-dropdown-option>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .select-dropdown-option[aria-selected=true]{background:var(--active);color:var(--accent)}
 .select-dropdown-option[data-active=true]{outline:1px solid var(--accent);outline-offset:-1px;background:var(--hover)}
+.select-dropdown[data-size=regular]{--panel-font-size:calc(13px * var(--panel-scale));--panel-icon-size:calc(16px * var(--panel-scale))}
+.select-dropdown[data-size=regular]>button{height:calc(38px * var(--panel-scale));padding-inline:calc(12px * var(--panel-scale)) calc(10px * var(--panel-scale));border-radius:7px}
+.select-dropdown[data-size=regular] .select-dropdown-option{padding:calc(8px * var(--panel-scale)) calc(10px * var(--panel-scale));border-radius:7px}
+.select-dropdown[data-size=regular] .select-dropdown-option[aria-selected=true]{background:var(--active)}
 @media(max-width:760px){.select-dropdown>button,.select-dropdown-option{min-height:calc(44px * var(--panel-scale))}}
 .export-toggle{display:flex;position:relative;align-items:center;justify-content:space-between;gap:16px;min-height:44px;font-size:14px;cursor:pointer}
 .export-toggle input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
@@ -165,7 +169,7 @@ html[data-startup-zen=true] #board-chrome,html[data-startup-hints=false] #tool-h
   .toolbar{transform:translateX(-50%) scale(.8);transform-origin:top center}
   .toolbar .tool{width:calc(40px * var(--panel-scale));height:calc(var(--toolbar-control-height) * var(--panel-scale))}
   .toolbar .tool-lock{width:calc(36px * var(--panel-scale))}
-  .top-left>.icon-button,.bottom-right>.icon-button{width:var(--corner-bar-height);height:var(--corner-bar-height)}
+  .top-left>.icon-button,.top-right>.icon-button,.bottom-right>.icon-button{width:var(--corner-bar-height);height:var(--corner-bar-height)}
   .bottom-left{gap:calc(10px * var(--panel-scale))}
   .zoom-controls,.history-controls{height:var(--corner-bar-height)}
   .zoom-controls,.history-controls{padding-block:calc((var(--corner-bar-height) - var(--corner-control-height) - 2px) / 2)}
@@ -182,7 +186,7 @@ html[data-startup-zen=true] #board-chrome,html[data-startup-hints=false] #tool-h
 @media(max-width:760px){.top-left{top:12px;left:12px}.top-right{top:12px;right:12px}.top-right>#style-toggle{display:inline-flex;width:42px;height:42px}.toolbar{top:auto;bottom:78px;max-width:calc(100% - 24px);flex-wrap:wrap;justify-content:center;gap:3px;padding:5px;width:max-content}.tool{width:40px;height:42px}.tool-lock{width:34px}.toolbar .divider{display:none}.tool kbd{display:none}.tool-hint{top:72px;font-size:11px;max-width:90%;width:90%}.properties{left:12px;top:97px;width:196px;max-height:calc(100dvh - 300px);z-index:3}.welcome{top:39%}.welcome h1{font-size:40px}.welcome-subtitle{font-size:18px;margin-bottom:28px}.bottom-left{left:12px;bottom:max(12px,env(safe-area-inset-bottom));gap:8px}.bottom-right{right:12px;bottom:max(12px,env(safe-area-inset-bottom))}.icon-button{width:38px;height:40px}.bottom-right>span{display:none}.zoom-controls .divider{display:none}.zoom-label{min-width:42px}.history-controls{gap:0}.history-controls .icon-button{width:34px}.dropdown{left:12px;top:64px}.toast{bottom:190px}.welcome-instruction{font-size:13px}}
 @media(max-width:390px){.toolbar{width:300px}.toolbar .tool{width:39px}.zoom-controls .icon-button{width:32px}.zoom-label{min-width:37px}.history-controls .icon-button{width:30px}.bottom-left{gap:6px}.bottom-right>button{width:38px}.bottom-right{right:10px}.bottom-left{left:10px}}
 @media(max-width:760px){
-  .top-left>.icon-button,.top-right>#style-toggle,.bottom-right>.icon-button{width:calc(42px * var(--panel-scale));height:calc(42px * var(--panel-scale))}
+  .top-left>.icon-button,.top-right>.icon-button,.bottom-right>.icon-button{width:calc(42px * var(--panel-scale));height:calc(42px * var(--panel-scale))}
   .toolbar{padding:calc(5px * var(--panel-scale));gap:calc(3px * var(--panel-scale));bottom:calc(78px * var(--panel-scale))}
   .toolbar .tool{width:min(calc(40px * var(--panel-scale)),calc((100vw - 62px) / 8));height:calc(42px * var(--panel-scale))}
   .toolbar .tool-lock{width:calc(34px * var(--panel-scale))}
@@ -381,7 +385,7 @@ html[data-startup-zen=true] #board-chrome,html[data-startup-hints=false] #tool-h
 }
 @media(min-width:761px) and (max-width:1100px){.top-left{max-width:calc(50% - 189px * var(--panel-scale) - 32px)}}
 @media(max-width:760px){
-  .top-left{max-width:calc(100% - 42px * var(--panel-scale) - 48px)}
+  .top-left{max-width:calc(100% - 84px * var(--panel-scale) - 54px)}
   .document-name{min-height:calc(44px * var(--panel-density));font-size:max(calc(16px * var(--panel-density)),calc(14px * var(--panel-scale)))}
 }
 
@@ -513,3 +517,19 @@ html[data-startup-zen=true] #board-chrome,html[data-startup-hints=false] #tool-h
   .formula-format-fields label::after { bottom: 19px; }
   .formula-format-fields select { min-height: 44px; }
 }
+
+.component-library{font-size:calc(13px * var(--panel-scale));overflow-wrap:anywhere}
+.component-tools{display:flex;gap:10px;flex-wrap:wrap}
+.component-tools .field-label{flex:1 1 160px;margin:0;min-width:0}
+.component-library .field-label input{min-width:0}
+.component-library .select-dropdown-options{top:auto;bottom:calc(100% + 6px)}
+.component-library .field-label{grid-template-columns:minmax(0,1fr)}
+.component-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+.component-grid>div{position:relative;min-width:0}
+.component-insert{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;text-align:left;width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 6px 10px}
+.component-insert:hover{border-color:var(--accent)}
+.component-insert span{height:110px;overflow:hidden;border-radius:4px;margin-bottom:6px}
+.component-insert strong,.component-insert small{margin:0 44px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.component-insert small,.component-grid .icon-button{color:var(--muted)}
+.component-grid .icon-button{position:absolute;bottom:6px;right:6px}
+@media(max-width:760px){.component-tools>*{flex-grow:1}.component-library :is(input,button){min-height:44px}}

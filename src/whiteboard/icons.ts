@@ -1,4 +1,5 @@
 export const icons: Record<string, string> = {
+  library: '<path d="M3 4h4v16H3zM10 4h3v16h-3zM15 5l3-1 4 15-3 1z"/>',
   stickynote: '<path d="M4 3h16v13l-5 5H4Z M15 21v-5h5"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',

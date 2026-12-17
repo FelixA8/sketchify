@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Icon } from './Icon';
+import { Icon } from '../whiteboard/Icon';
 
 type SelectOption = {
   value: string;
@@ -9,6 +9,7 @@ type SelectOption = {
 
 type SelectDropdownProps = {
   id?: string;
+  size?: 'regular' | 'compact';
   label: string;
   value: string | null;
   options: readonly SelectOption[];
@@ -17,7 +18,7 @@ type SelectDropdownProps = {
   onChange: (value: string) => void;
 };
 
-export function SelectDropdown({ id, label, value, options, placeholder, disabled, onChange }: SelectDropdownProps) {
+export function SelectDropdown({ id, size = 'regular', label, value, options, placeholder, disabled, onChange }: SelectDropdownProps) {
   const generatedId = useId();
   const triggerId = id ?? generatedId;
   const listId = `${triggerId}-options`;
@@ -78,7 +79,7 @@ export function SelectDropdown({ id, label, value, options, placeholder, disable
     if (next) { event.preventDefault(); event.stopPropagation(); highlight(next); }
   };
 
-  return <div className="select-dropdown" ref={root} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  return <div className="select-dropdown" data-size={size} ref={root} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <button ref={trigger} type="button" id={triggerId} role="combobox" disabled={disabled || !first} aria-label={`${label} ${selected?.label ?? placeholder ?? ''}`.trimEnd()} aria-haspopup="listbox" aria-expanded={expanded} aria-controls={expanded ? listId : undefined} aria-activedescendant={expanded ? optionId(active.value) : undefined}
       onKeyDown={navigate} onClick={event => {
         event.currentTarget.focus({ preventScroll: true });

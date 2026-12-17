@@ -171,7 +171,7 @@ export class ObjectActions {
       await navigator.clipboard.writeText(text); this.app.toast(success); return true;
     } catch { this.app.toast('Clipboard access is unavailable. Allow clipboard access in your browser and try again.', true); return false; }
   }
-  clipboardPayload(): CanvasClipboard {
+  selectionPayload(): CanvasClipboard {
     const s = this.app.state, elements = snapshot(this.selected());
     let origin: CanvasClipboard['origin'];
     if (elements.some(element => isNumberBlock(element) || element.formulaText || element.cell)) {
@@ -187,7 +187,11 @@ export class ObjectActions {
       }
     }
     const payload: CanvasClipboard = { type: 'sketchify-clipboard', elements, ...(origin ? { origin } : {}) };
-    s.clipboard = payload;
+    return payload;
+  }
+  clipboardPayload() {
+    const payload = this.selectionPayload();
+    this.app.state.clipboard = payload;
     return payload;
   }
   pasteDrawing(text: string, point?: Point) {

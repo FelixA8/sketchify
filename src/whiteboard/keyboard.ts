@@ -87,6 +87,7 @@ export function mountKeyboard(a: Controller) {
       else if (event.altKey && ['c', 'v'].includes(shortcut)) { event.preventDefault(); a.objects.execute(shortcut === 'c' ? 'copy-styles' : 'paste-styles'); }
       else if (shortcut === '[' || shortcut === ']') { event.preventDefault(); a.objects.execute(shortcut === '[' ? event.altKey ? 'back' : 'backward' : event.altKey ? 'front' : 'forward'); }
       else if (key === 'l' && event.shiftKey) { event.preventDefault(); a.objects.execute('lock'); }
+      else if (key === 'l' && !event.altKey && !s.gesture) { event.preventDefault(); a.openDialog('library'); }
       else if (key === 'k') { event.preventDefault(); if (selectedText(s)) a.text.openLink(); else a.objects.execute('object-link'); }
       else if (key === 'd') { event.preventDefault(); a.duplicate(); }
       else if (key === 'g' && !event.altKey) { event.preventDefault(); if (!event.repeat) a.objects.execute(event.shiftKey ? 'ungroup' : 'group'); }
