@@ -15,7 +15,7 @@ async function activePage(page: Page) {
 async function use(page: Page, name: string) {
   await page.goto('/templates');
   await page.getByRole('link', { name: `Use template: ${name}` }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/editor$/);
 }
 async function find(page: Page, match: (element: Saved, elements: Saved[]) => boolean) {
   const { elements, pan, zoom } = await activePage(page);
@@ -50,7 +50,7 @@ async function drag(page: Page, card: string, column: string, down: number) {
 
 test('existing work stays, and refresh does not add another copy', async ({ page }) => {
   await seedStorage(page, { elements: [{ id: 'mine', type: 'rectangle', x: 100, y: 100, width: 120, height: 80, seed: 1 }], local: {} });
-  await page.goto('/app');
+  await page.goto('/editor');
   // The seeded scene is saved in the project format after a short debounce.
   await waitForInitialSave(page);
   const before = (await project(page)).project.pages[0];
@@ -129,21 +129,21 @@ test('the templates page and a new copy fit a phone', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'artifacts/templates-mobile.png', fullPage: true });
   await page.getByRole('link', { name: 'Use template: Weekly Sprint' }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/editor$/);
   expect((await activePage(page)).name).toBe('Weekly Sprint');
   await page.screenshot({ path: 'artifacts/template-sprint-mobile.png' });
 });
 
 test('a template opens in dark mode on desktop', async ({ page }) => {
   await seedStorage(page, { elements: [], local: { theme: 'dark', sidebar: true } });
-  await page.goto('/app?template=monthly-budget');
-  await expect(page).toHaveURL(/\/app$/);
+  await page.goto('/editor?template=monthly-budget');
+  await expect(page).toHaveURL(/\/editor$/);
   await page.screenshot({ path: 'artifacts/template-budget-dark.png' });
 });
 
 test('the editor menu leads to templates and says where earlier work went', async ({ page }) => {
   await seedStorage(page, { elements: [{ id: 'mine', type: 'rectangle', x: 100, y: 100, width: 120, height: 80, seed: 1 }], local: {} });
-  await page.goto('/app');
+  await page.goto('/editor');
   await page.getByRole('button', { name: 'Main menu', exact: true }).click();
   await page.getByRole('link', { name: 'Templates', exact: true }).click();
   await expect(page).toHaveURL(/\/templates$/);

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('a shared link opens a read-only view and needs its key', async ({ page, browser }) => {
-  await page.goto('/app');
+  await page.goto('/editor');
   await page.keyboard.press('r');
   await page.mouse.move(400, 300); await page.mouse.down(); await page.mouse.move(600, 450); await page.mouse.up();
   await page.getByRole('button', { name: /menu/i }).first().click();

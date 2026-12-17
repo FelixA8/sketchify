@@ -22,7 +22,7 @@ for (const theme of ['light', 'dark']) {
           localStorage.setItem('sketchify.scene.v1', JSON.stringify({ elements: [], local: { theme } }));
         }
       }, theme);
-      await page.goto('/app');
+      await page.goto('/editor');
       const tools = page.getByRole('navigation', { name: 'Drawing tools' });
       const frameTool = tools.getByRole('button', { name: 'Frame', exact: true });
       await frameTool.click();

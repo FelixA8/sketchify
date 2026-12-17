@@ -21,7 +21,7 @@ export const useCases: readonly UseCase[] = [
     description: 'Plan your monthly budget on a whiteboard. Edit income, bills, spending, and savings in a free Sketchify template that updates what’s left.',
     intro: 'Put income, bills, spending, and savings on one board. Change an amount and see what’s left to budget.',
     socialSummary: 'See what’s left after bills, spending, and savings.',
-    action: { href: '/app?template=monthly-budget', label: 'Use the budget template' },
+    action: { href: '/editor?template=monthly-budget', label: 'Use the budget template' },
     preview: {
       title: 'Monthly budget template',
       alt: 'Sample monthly budget with income, fixed bills, flexible spending, savings, and a calculated amount left to budget',

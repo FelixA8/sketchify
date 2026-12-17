@@ -20,7 +20,7 @@ export function CanvasPreview() {
       </figcaption>
       <div id="canvas-preview" className={styles.boardCanvas}>
         {live
-          ? <iframe src="/app" title="Sketchify whiteboard editor" className={styles.editorFrame} tabIndex={-1} />
+          ? <iframe src="/editor" title="Sketchify whiteboard editor" className={styles.editorFrame} tabIndex={-1} />
           : <Image src="/examples/launch-plan.webp" alt={previewAlt} width={1200} height={828} unoptimized preload />}
       </div>
     </figure>

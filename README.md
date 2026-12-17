@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 for the landing page or http://localhost:3000/app for the editor. The development command starts Next.js. To build and preview production:
+Open http://localhost:3000 for the landing page or http://localhost:3000/app for the project dashboard. The development command starts Next.js. To build and preview production:
 
 ```sh
 npm run build
@@ -25,6 +25,12 @@ The build creates static files in `out/`. `start` runs the small Node static ser
 Directly double-clicking `index.html` is no longer supported. Building requires installed dependencies; the built files need HTTP serving. The app has no service worker, so offline reload depends on the host and browser cache. Once loaded, drawing, storage, and exports do not need a network connection.
 
 Keep the **same origin** (scheme, hostname, and port), browser, and browser profile to retain access to existing saved work. In particular, `localhost` and `127.0.0.1` have separate storage. Drawings previously saved under `file://` must be exported from the old app and imported into the new one. Keep file backups before changing how you launch Sketchify.
+
+## Project dashboard
+
+Open `/app` to create or import projects. The first visit moves the previous browser autosave into IndexedDB. A project opens at `/editor?id=…`. Choose **Main menu > Project dashboard** to save and return. The editor keeps one set of workspace preferences in this browser. Project links only work in the browser profile where the project is stored.
+
+Search by name with Ctrl/Cmd+P, sort by date or name, or pin projects. Drag a card to a collection or choose **Move to…**. Removing a collection leaves its drawings in All projects. Use Trash to restore removed drawings. **Save to file** downloads a separate backup. Clearing browser site data removes local projects.
 
 ## Read-only share links
 

@@ -6,6 +6,9 @@ test('all documentation topics have standalone pages and appear in the sitemap',
     const page = await context.newPage();
     await page.goto('/docs');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sketchify documentation');
+    const launchPlan = page.getByRole('img', { name: /^A launch plan with connected shapes/ });
+    await expect(launchPlan).toBeInViewport();
+    await expect(launchPlan).toHaveAttribute('loading', 'eager');
     const navigation = page.getByRole('navigation', { name: 'Documentation topics' });
     const links = await navigation.getByRole('link').evaluateAll(links => links.map(link => ({
       href: link.getAttribute('href')!, title: link.textContent!.trim(),
@@ -69,13 +72,13 @@ test('the mobile topic menu opens by keyboard without widening the page', async 
 });
 
 test('the whiteboard menu opens docs in a separate tab', async ({ page }) => {
-  await page.goto('/app');
+  await page.goto('/editor');
   await page.getByRole('button', { name: 'Main menu', exact: true }).click();
   const popupPromise = page.waitForEvent('popup');
   await page.getByRole('link', { name: 'Documentation (opens in a new tab)' }).click();
   const popup = await popupPromise;
   await expect(popup.getByRole('heading', { level: 1 })).toHaveText('Sketchify documentation');
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/editor$/);
 });
 
 test('the docs theme toggle overrides the system and remembers the choice between visits', async ({ page }) => {

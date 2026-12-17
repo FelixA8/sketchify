@@ -6,7 +6,7 @@ export const metadata: Metadata = { metadataBase: siteOrigin, icons: siteIcons }
 export const viewport: Viewport = { themeColor: '#ffffff' };
 
 const restoreObjectLink = `function openSavedObject() {
-  if (location.hash.startsWith('#object=')) location.replace('/app' + location.search + location.hash);
+  if (location.hash.startsWith('#object=')) location.replace('/editor' + location.search + location.hash);
 }
 openSavedObject();
 addEventListener('hashchange', openSavedObject);`;

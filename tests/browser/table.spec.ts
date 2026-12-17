@@ -9,7 +9,7 @@ const texts = async (page: Page) => (await savedElements(page)).filter((element:
 const table = async (page: Page) => (await savedElements(page)).find((element: { type: string }) => element.type === 'table');
 
 async function chooseTableTool(page: Page) {
-  await page.goto('/app');
+  await page.goto('/editor');
   await page.getByRole('navigation', { name: 'Drawing tools' }).getByRole('button', { name: 'Table', exact: true }).click();
 }
 

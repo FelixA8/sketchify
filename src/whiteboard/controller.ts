@@ -1,3 +1,4 @@
+import type { DrawingSession } from '../dashboard/session';
 import { createElement, pointInElementBounds, sceneBounds, uid } from '../scene';
 import type { ArrowType, Element, Point, Style, Tool } from '../types';
 import { selectedElements, screenToWorld, measureText } from './canvas';
@@ -39,8 +40,8 @@ export class Controller {
   private returnFocus: HTMLElement | null = null;
   private fontRefreshPending = false;
   private layerNavigationFrame: number | null = null;
-  constructor(readonly store: Store, readonly root: HTMLElement) {
-    this.persistence = createPersistence(store, (message, error) => this.toast(message, error));
+  constructor(readonly store: Store, readonly root: HTMLElement, readonly session?: DrawingSession) {
+    this.persistence = createPersistence(store, (message, error) => this.toast(message, error), session);
     this.text = new TextSession(this); this.files = new FileActions(this); this.objects = new ObjectActions(this);
     this.images = new ImageActions(this);
     this.workspace = new WorkspaceActions(this); this.numbers = new NumberSession(this); this.tables = new TableSession(this);
@@ -60,7 +61,7 @@ export class Controller {
   mount() {
     this.store.change(s => { s.panel = innerWidth > 760; });
     let error = '';
-    try { error = loadStorage(this.store, localStorage); }
+    try { error = loadStorage(this.store, this.session ?? localStorage); }
     catch { error = 'Saved data could not be read. You can open an exported .excalidraw file from the menu.'; }
     this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); this.refreshDependents(); });
     this.store.resetHistory();
@@ -81,6 +82,9 @@ export class Controller {
     this.listen(window, 'resize', () => { this.cancelLayerNavigation(); this.state.contextMenu = null; });
     this.listen(window, 'hashchange', () => this.objects.followObjectLink());
     this.run(() => this.objects.followObjectLink());
+    if (this.session) document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.persistence.persist();
+    }, { signal: this.abort.signal });
     this.listen(window, 'beforeunload', () => { this.text.finish(); this.finishFrameName(); this.persistence.persist(); });
     this.listen(document, 'pointerdown', event => {
       this.cancelLayerNavigation();

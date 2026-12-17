@@ -1,5 +1,7 @@
 'use client';
+import Link from 'next/link';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { openDrawing, requestedDrawing, type DrawingSession } from '../dashboard/session';
 import { createStore, initialState } from './store';
 import { Controller } from './controller';
 import { mountCanvas } from './canvas';
@@ -38,11 +40,38 @@ function Surface() {
 export default function Whiteboard() {
   const [store] = useState(() => createStore(initialState()));
   const controller = useRef<Controller | null>(null), root = useRef<HTMLElement>(null);
+  const [failure, setFailure] = useState('');
   useLayoutEffect(() => {
-    const app = new Controller(store, root.current!); controller.current = app; app.mount();
-    const disposeCanvas = mountCanvas(app.canvas, store);
-    return () => { disposeCanvas(); app.dispose(); controller.current = null; };
+    let cancelled = false;
+    let disposeCanvas: (() => void) | undefined;
+    function mount(session?: DrawingSession) {
+      if (cancelled) return;
+      const app = new Controller(store, root.current!, session);
+      controller.current = app;
+      app.mount();
+      disposeCanvas = mountCanvas(app.canvas, store);
+      root.current!.inert = false;
+      root.current!.style.visibility = '';
+    }
+    const id = requestedDrawing();
+    if (id) {
+      root.current!.inert = true;
+      root.current!.style.visibility = 'hidden';
+      void openDrawing(id).then(mount).catch(error => {
+        if (!cancelled) setFailure(error instanceof Error ? error.message : 'Could not open this project.');
+      });
+    } else mount();
+    return () => {
+      cancelled = true;
+      disposeCanvas?.();
+      controller.current?.dispose();
+      controller.current = null;
+    };
   }, [store]);
+  if (failure) return <main style={{ padding: 32 }}>
+    <p role="alert">{failure}</p>
+    <Link href="/app">Project dashboard</Link>
+  </main>;
   return <BoardContext.Provider value={{ store, controller }}><BoardRoot root={root}><Surface /></BoardRoot></BoardContext.Provider>;
 }
 function BoardRoot({ root, children }: { root: React.RefObject<HTMLElement | null>; children: React.ReactNode }) {
