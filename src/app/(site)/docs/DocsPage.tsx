@@ -74,7 +74,7 @@ export function DocsPage({ id }: { id: TopicId }) {
             <p className={styles.lead}>Draw diagrams, organize a project, and calculate values on the whiteboard. Start with a short walkthrough or choose a feature from the guides.</p>
             <a className={styles.startLink} href="#first-drawing">Make your first drawing <span aria-hidden="true">↓</span></a>
           </div>
-          <Image src="/examples/launch-plan.webp" alt="A launch plan with connected shapes, a decision, and a yellow sticky note" width={1200} height={828} unoptimized />
+          <Image src="/examples/launch-plan.webp" alt="A launch plan with connected shapes, a decision, and a yellow sticky note" width={1200} height={828} unoptimized loading="eager" />
         </header>}
         <div className={styles.prose}>
           {sections.map(section => <section key={section.id} id={section.id} className={styles.section}>

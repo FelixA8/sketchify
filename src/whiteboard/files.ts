@@ -1,3 +1,5 @@
+import { importDrawing } from '../dashboard/import';
+import { createDrawing } from '../dashboard/library';
 import { isNumberBlock } from '../formulas';
 import { flattenNumberBlocks, flattenTables } from '../number-blocks';
 import { exportScene, importScene, sceneBounds, unrotatedBounds } from '../scene';
@@ -153,6 +155,14 @@ export class FileActions {
     const a = this.app;
     if (file.size > 20 * 1024 * 1024) return a.toast('This file is larger than 20 MB. Try a smaller scene.', true);
     try {
+      if (a.session) {
+        const project = await importDrawing(file);
+        if (this.disposed || !await a.persistence.flush()) return;
+        const drawing = await createDrawing(project);
+        // Reload the editor to reset its project session and history.
+        if (!this.disposed) window.location.assign(new URL('/editor?id=' + encodeURIComponent(drawing.id), window.location.origin));
+        return;
+      }
       const raw = JSON.parse(await file.text()); if (this.disposed) return;
       if (raw.type === 'sketchify') {
         const { project, skipped } = readProject(raw);

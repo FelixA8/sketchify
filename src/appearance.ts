@@ -19,6 +19,9 @@ export function applyAppearance(theme: unknown, background: unknown, palette = C
 }
 
 export const appearanceBootstrap = `try {
+  if (location.pathname === '/app' && (location.hash.startsWith('#object=') || new URLSearchParams(location.search).has('template'))) {
+    location.replace('/editor' + location.search + location.hash);
+  }
   const saved = JSON.parse(localStorage.getItem('sketchify.scene.v1') || 'null');
   const local = saved?.local;
   (${applyAppearance.toString()})(local?.theme, local?.background, ${JSON.stringify(CANVAS_BACKGROUNDS)});

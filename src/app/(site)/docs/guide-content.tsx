@@ -40,11 +40,12 @@ export const guideContent: Record<TopicId, readonly GuideSection[]> = {
   '': [
     { id: 'first-drawing', title: 'Make your first drawing', body: <>
       <ol>
-        <li><Link href="/app" prefetch={false}>Open the whiteboard</Link>. Choose <strong>Rectangle</strong> or press <kbd>R</kbd>, then drag on the canvas.</li>
+        <li><Link href="/app" prefetch={false}>Open the dashboard</Link> and select <strong>Create project</strong>. Choose <strong>Rectangle</strong> or press <kbd>R</kbd>, then drag on the canvas.</li>
         <li>With the rectangle selected, press <kbd>Enter</kbd> and type <strong>Draft</strong>. Choose <strong>Done</strong> to finish.</li>
         <li>Draw a second rectangle called <strong>Review</strong>. Use <strong>Arrow</strong> (<kbd>A</kbd>) to connect them. Drag either rectangle to see its arrow move with it.</li>
         <li>Click the project name beside the main menu to rename your drawing. Press <kbd>Enter</kbd> to save the name.</li>
       </ol>
+      <p>Choose <strong>Main menu › Project dashboard</strong> to switch projects. Use Quick search to find a project by name or pin one to keep it at the top. Drag a project to a collection or choose <strong>Move to…</strong> from its menu. Deleting a collection keeps the projects in All projects. To recover a removed project, open Trash and select Restore.</p>
       <p>For a larger example, <a href="/examples/launch-plan.sketchify" download>download the launch plan</a> and open it from <strong>Main menu › Open a drawing</strong>.</p>
     </> },
     { id: 'save-your-work', title: 'Save your work', body: <p className={styles.callout}>
@@ -55,10 +56,10 @@ export const guideContent: Record<TopicId, readonly GuideSection[]> = {
     { id: 'choose-a-template', title: 'Choose a template', body: <>
       <p>Open <strong>Main menu › Templates</strong> or go to the <Link href="/templates">template gallery</Link>. Open a template, then double-click the sample text or amounts to replace them.</p>
       <GuideTable headers={['Template', 'Try this']} rows={[
-        [<Link href="/app?template=monthly-budget" prefetch={false} key="budget">Visual Monthly Budget</Link>, 'Change rent or groceries and watch the amount left to budget update.'],
-        [<Link href="/app?template=daily-calories" prefetch={false} key="calories">Daily Calories</Link>, 'Enter the calories for each meal to calculate a daily total.'],
-        [<Link href="/app?template=weekly-sprint" prefetch={false} key="sprint">Weekly Sprint</Link>, 'Change the sprint goal and drag a task from To do to In progress.'],
-        [<Link href="/app?template=project-roadmap" prefetch={false} key="roadmap">Project Roadmap</Link>, 'Give a milestone an owner and date, then move it between Now, Next, and Later.'],
+        [<Link href="/editor?template=monthly-budget" prefetch={false} key="budget">Visual Monthly Budget</Link>, 'Change rent or groceries and watch the amount left to budget update.'],
+        [<Link href="/editor?template=daily-calories" prefetch={false} key="calories">Daily Calories</Link>, 'Enter the calories for each meal to calculate a daily total.'],
+        [<Link href="/editor?template=weekly-sprint" prefetch={false} key="sprint">Weekly Sprint</Link>, 'Change the sprint goal and drag a task from To do to In progress.'],
+        [<Link href="/editor?template=project-roadmap" prefetch={false} key="roadmap">Project Roadmap</Link>, 'Give a milestone an owner and date, then move it between Now, Next, and Later.'],
       ]} />
     </> },
     { id: 'make-a-copy', title: 'Keep a version for the next cycle', body: <p>

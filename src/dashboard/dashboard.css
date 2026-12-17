@@ -1,0 +1,205 @@
+.db {
+  --desk: #f5f5fb;
+  --selected: #635ed0;
+  --danger: #b3263a;
+  display: grid;
+  grid-template-columns: clamp(244px, 21vw, 304px) minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--desk);
+  color: var(--ink);
+}
+.dark .db { --desk: #18181d; --selected: #514ca9; --danger: #ff9ba8; }
+.db svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.db a { color: inherit; text-decoration: none; }
+.db a:focus-visible, .db-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.db button, .db a { border-radius: 7px; }
+.db button { padding: 0; }
+.db .db-icon { width: 34px; height: 34px; flex: none; }
+.db .db-mobile { display: none; }
+.db aside {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  min-height: 0;
+  min-width: 0;
+}
+.db aside header, .db aside footer, .db nav h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.db aside header, .db aside footer { padding: 15px 19px; }
+.db aside header { border-bottom: 1px solid var(--line); }
+.db-brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 650; letter-spacing: -.5px; }
+.db-brand::before { content: ""; width: 38px; height: 38px; background: url("/sketchify-mark.png") center/contain no-repeat; }
+.db-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--desk);
+  margin: 19px 13px 8px;
+  padding: 0 11px;
+  border-radius: 7px;
+  min-height: 42px;
+}
+.db-search input { width: 100%; min-width: 0; color: inherit; background: transparent; padding: 0; border: none; outline: none; }
+.db-search input::placeholder { color: var(--muted); opacity: 1; }
+.db-search kbd { flex: none; color: var(--muted); font: inherit; font-size: 11px; }
+.db nav { flex: 1; overflow: auto; padding: 8px 12px; }
+.db nav > button, .db-collection > button:first-child, .db nav > a, .db footer a, .db-popup button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  min-height: 41px;
+  margin-bottom: 2px;
+  padding: 6px 12px;
+  font-weight: 500;
+}
+.db nav a:hover, .db footer a:hover { background: var(--hover); }
+.db nav [aria-current=page] { background: var(--selected); color: white; }
+.db nav [data-drop=true] { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.db nav h2 { margin: 25px 0 7px; padding: 0 5px 0 10px; color: var(--accent); font-size: 16px; }
+.db nav h2 button { background: var(--active); }
+.db nav h2 button:hover { color: white; background: var(--selected); }
+.db-collection { position: relative; border-radius: 7px; }
+.db-collection > button:first-child { padding-right: 43px; }
+.db-collection span, .db article strong, .db article small, .db h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-collection .db-more { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+.db-collection [aria-current=page] + .db-more { color: white; }
+.db-collection [aria-current=page] + .db-more:hover { background: #ffffff25; }
+.db aside footer { border-top: 1px solid var(--line); padding-inline: 13px; }
+.db footer a { width: auto; margin: 0; }
+.db main { overflow: auto; padding: clamp(25px, 4vw, 60px); }
+.db main header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 21px;
+}
+.db h1 { margin: 0; font-size: 27px; letter-spacing: -.55px; }
+.db main header .select-dropdown {
+  --panel-scale: 1;
+  --panel-font-size: 13px;
+  --panel-icon-size: 16px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 142px;
+}
+.db .select-dropdown > button {
+  height: 38px;
+  padding-inline: 12px 10px;
+}
+.db .select-dropdown svg { width: var(--panel-icon-size); height: var(--panel-icon-size); }
+.db .select-dropdown-options { min-width: 164px; }
+.db .select-dropdown-option { padding: 8px 10px; }
+.db .select-dropdown-option[aria-selected=true] { background: var(--active); }
+.db main header p { color: var(--muted); line-height: 1.5; margin: 0; }
+.db-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; max-width: 680px; margin-top: 28px; }
+.db-quick button {
+  padding: 13px 18px 13px 14px;
+  background: var(--panel);
+  gap: 14px;
+  justify-content: flex-start;
+  font-weight: 500;
+  font-size: 16px;
+}
+.db-quick button:hover { box-shadow: 0 0 0 1px var(--accent); }
+.db-quick span { display: grid; place-items: center; width: 49px; height: 49px; border-radius: 50%; background: var(--active); color: var(--accent); }
+.db-quick span svg { width: 23px; height: 23px; }
+.db-quick button > svg { margin-left: auto; color: var(--accent); }
+.db-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr)); gap: 24px; margin-top: 44px; }
+.db article { position: relative; min-width: 0; border-radius: 14px; }
+.db article:hover, .db article:focus-within { box-shadow: 0 0 0 1.5px var(--accent); }
+.db article a { display: block; border-radius: 14px; }
+.db-preview { display: flex; position: relative; aspect-ratio: 1.5; overflow: hidden; background: white; border-radius: 14px; }
+.db-preview canvas { pointer-events: none; padding: 27px 6px 22px; }
+.db article time {
+  position: absolute;
+  bottom: 6px;
+  right: 9px;
+  background: #ffffffdf;
+  color: #585865;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.db article strong, .db article small { display: block; margin: 11px 50px 0 11px; }
+.db article strong { font-size: 15px; font-weight: 550; }
+.db article small { margin-top: 6px; padding-bottom: 11px; color: var(--muted); font-size: 13px; }
+.db article .db-more { position: absolute; right: 6px; top: 6px; color: #25252b; background: #ffffffdb; }
+.db article .db-more:hover { background: #eeecfa; }
+.db-trash-actions { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0 4px 4px; }
+.db-trash-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 7px; font-size: 13px; }
+.db-trash-actions svg { width: 16px; height: 16px; }
+.db-pin { position: absolute; right: 7px; bottom: 9px; color: var(--muted); }
+.db-pin[aria-pressed=true] svg { fill: currentColor; }
+.db-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--ink);
+  background: var(--panel);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 4px 18px #0002;
+  width: 194px;
+  max-height: calc(100dvh - 16px);
+}
+.db-popup button { min-height: 36px; margin: 0; font-size: 13px; }
+.db-popup svg { width: 16px; height: 16px; }
+.db-danger, .db [role=alert] { color: var(--danger); overflow-wrap: anywhere; }
+.db dialog { width: min(390px, calc(100% - 32px)); padding: 23px; overflow-wrap: anywhere; }
+.db-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.db-dialog-actions button { padding: 10px 16px; }
+.db .db-clear { background: var(--active); color: var(--accent); margin-top: 24px; padding: 8px; overflow-wrap: anywhere; }
+.db-empty { color: var(--muted); }
+@media (max-width: 940px) {
+  .db-quick { gap: 12px; }
+  .db-quick button { font-size: 14px; padding: 12px; gap: 10px; }
+  .db-quick button > svg { display: none; }
+  .db-quick span { width: 37px; height: 37px; }
+  .db-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+}
+@media (max-width: 760px) {
+  .db { display: block; }
+  .db .db-mobile { display: inline-flex; }
+  .db .db-shade { position: fixed; inset: 0; z-index: 1; background: #0005; border-radius: 0; }
+  .db aside { position: fixed; inset: 0 auto 0 0; z-index: 2; width: min(310px, 90vw); }
+  .db[data-drawer=false] aside { display: none; }
+  .db main { height: 100%; padding: 16px; }
+  .db main header { grid-template-columns: auto minmax(0,1fr) auto; gap: 5px; padding-bottom: 16px; }
+  .db h1 { font-size: 20px; }
+  .db main header .select-dropdown { grid-column: 3; grid-row: 1; width: 126px; }
+  .db .select-dropdown > button { padding-inline: 9px; gap: 5px; }
+  .db main header p { grid-column: 1 / -1; font-size: 13px; }
+  .db-quick { margin-top: 16px; }
+  .db-quick button { padding: 10px 5px; font-size: 13px; gap: 6px; justify-content: center; }
+  .db-quick span { width: 29px; height: 29px; }
+  .db-quick span svg { width: 17px; height: 17px; }
+  .db .db-icon { width: 44px; height: 44px; }
+  .db-preview canvas { padding-top: 34px; }
+  .db-trash-actions button, .db nav > button, .db-collection > button:first-child, .db nav > a, .db footer a, .db-popup button, .db-dialog-actions button { min-height: 44px; }
+  .db-collection > button:first-child { padding-right: 50px; }
+  .db-grid { margin-top: 24px; }
+  .db input, .db dialog select { font-size: 16px; }
+}
+@media (max-width: 500px) {
+  .db-grid { grid-template-columns: minmax(0, 1fr); }
+}

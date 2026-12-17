@@ -1,3 +1,4 @@
+import type { DrawingSession } from '../dashboard/session';
 import { importScene } from '../scene';
 import type { State, Store } from './store';
 import { DEFAULT_PREFERENCES, DEFAULT_NOTE_STYLE, type Preference } from './store';
@@ -15,14 +16,18 @@ export function storedScene(s: State) {
     ...(Object.keys(DEFAULT_PREFERENCES).some(key => s.preferences[key as Preference] !== DEFAULT_PREFERENCES[key as Preference]) ? { preferences: s.preferences } : {}),
   } };
 }
-export function loadStorage(store: Store, storage: Storage) {
+export function loadStorage(store: Store, storage: Pick<Storage, 'getItem'>) {
   let error = '';
   store.change(s => {
     try {
       const saved = storage.getItem(SCENE_KEY);
       if (saved) {
         const data = JSON.parse(saved);
-        s.elements = importScene(data, true).elements;
+        if (data.elements || data.project) {
+          const scene = importScene(data, true);
+          if (scene.skipped && !data.project) throw new Error('Unsupported saved elements.');
+          s.elements = scene.elements;
+        }
         if (data.project) {
           const { project, skipped } = readProject(data.project);
           if (skipped) throw new Error('Unsupported saved elements.');
@@ -58,24 +63,36 @@ export function loadStorage(store: Store, storage: Storage) {
   store.resetHistory(true);
   return error;
 }
-export function createPersistence(store: Store, toast: (message: string, error?: boolean) => void) {
+export function createPersistence(store: Store, toast: (message: string, error?: boolean) => void, session?: DrawingSession) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let revision = 0;
+  let saving = Promise.resolve(true);
+  function failed() {
+    store.change(s => { s.saveState = 'Save a file to keep your work'; });
+    toast('Browser storage is unavailable or full. Use Save to file to keep your drawing.', true);
+    return false;
+  }
   function persist() {
     clearTimeout(timer);
     try {
       const s = store.state;
+      if (session) {
+        const current = ++revision;
+        saving = session.save(storedScene(s)).then(() => {
+          if (current === revision) store.change(s => { s.saveState = 'Saved on this device'; });
+          return true;
+        }, () => current === revision ? failed() : false);
+        return true;
+      }
       localStorage.setItem(SCENE_KEY, JSON.stringify(storedScene(s)));
       store.change(s => { s.saveState = 'Saved on this device'; });
       return true;
-    } catch {
-      store.change(s => { s.saveState = 'Save a file to keep your work'; });
-      toast('Browser storage is unavailable or full. Use Save to file to keep your drawing.', true);
-      return false;
-    }
+    } catch { return failed(); }
   }
   return {
     persist,
-    schedule() { store.change(s => { s.saveState = 'Saving…'; }); clearTimeout(timer); timer = setTimeout(persist, 300); },
-    dispose() { clearTimeout(timer); },
+    flush() { return persist() ? saving : Promise.resolve(false); },
+    schedule() { revision++; store.change(s => { s.saveState = 'Saving…'; }); clearTimeout(timer); timer = setTimeout(persist, 300); },
+    dispose() { revision++; clearTimeout(timer); },
   };
 }

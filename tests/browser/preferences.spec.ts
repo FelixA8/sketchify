@@ -18,7 +18,7 @@ for (const width of [390, 1440]) test.describe(`grid at ${width}px`, () => {
 
   for (const theme of ['light', 'dark']) test(`dashed lines, major lines and zoom in ${theme} mode`, async ({ page, browserName }, testInfo) => {
     await seedStorage(page, { elements: [], local: { theme, grid: true } });
-    await page.goto('/app');
+    await page.goto('/editor');
     await waitForInitialSave(page);
     const canvas = page.locator('#canvas');
     const sample = (x: number, y: number, length = 1) => canvas.evaluate((node: HTMLCanvasElement, { x, y, length }) => {
@@ -44,7 +44,7 @@ for (const width of [390, 1440]) test.describe(`grid at ${width}px`, () => {
       Object.assign(saved.local, { zoom: .4, pan: { x: 0, y: 0 } });
       localStorage.setItem(key, JSON.stringify(saved));
     });
-    await page.goto('/app?zoomed-out');
+    await page.goto('/editor?zoomed-out');
     await expect(page.locator('#zoom-reset')).toHaveText('40%');
     await expect.poll(() => sample(200, 147)).toEqual([solid]);
     expect((await sample(208, 147, 9)).every(pixel => pixel[3] === 0)).toBe(true);
@@ -58,7 +58,7 @@ for (const width of [375, 1440]) test.describe(`experience survey at ${width}px`
   for (const theme of ['light', 'dark']) test(`opens in a new tab in ${theme} mode`, async ({ page, context, browserName }) => {
     const survey = 'https://forms.gle/AtpuDWgYtMiseJzE8';
     await context.route(survey, route => route.fulfill({ contentType: 'text/html', body: '<title>Sketchify survey</title>' }));
-    await page.goto('/app');
+    await page.goto('/editor');
     const menuButton = page.getByRole('button', { name: 'Main menu', exact: true });
     if (theme === 'dark') {
       await menuButton.click();
@@ -86,7 +86,7 @@ for (const width of [375, 1440]) test.describe(`experience survey at ${width}px`
 });
 
 for (const width of [375, 1440, 1600]) test(`panel icon and text sizes apply, fit and persist at ${width}px`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 900 }); await page.goto('/app');
+  await page.setViewportSize({ width, height: 900 }); await page.goto('/editor');
   await preferences(page);
   const options = page.getByRole('group', { name: 'Icon and text size', exact: true });
   await expect(options.getByRole('button', { name: 'Medium', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -137,7 +137,7 @@ for (const width of [375, 1440, 1600]) test(`panel icon and text sizes apply, fi
 
 for (const width of [375, 820, 1440]) for (const theme of ['light', 'dark']) test(`Preferences switches, panels and zen mode at ${width}px in ${theme}`, async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await page.setViewportSize({ width, height: 900 }); await page.goto('/app');
+  await page.setViewportSize({ width, height: 900 }); await page.goto('/editor');
   if (theme === 'dark') {
     await page.getByRole('button', { name: 'Main menu', exact: true }).click();
     await page.getByRole('button', { name: 'Dark', exact: true }).click();

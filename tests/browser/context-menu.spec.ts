@@ -6,7 +6,7 @@ async function seed(page: Page) {
     { id: 'box', type: 'rectangle', x: 400, y: 250, width: 200, height: 140, backgroundColor: '#ffec99', seed: 17 },
     { id: 'label', type: 'text', x: 440, y: 290, text: 'Right-click me', fontSize: 24, fontFamily: 2, containerId: 'box' },
   ] });
-  await page.goto('/app'); await expect(page.locator('#canvas')).toBeVisible();
+  await page.goto('/editor'); await expect(page.locator('#canvas')).toBeVisible();
 }
 async function scene(page: Page) {
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
@@ -67,7 +67,7 @@ test('frame name follows rotation, pan and zoom on a narrow canvas', async ({ pa
   await seedStorage(page, { elements: [
     { id: 'frame', type: 'frame', name: 'Frame', x: 100, y: 150, width: 200, height: 200, angle: Math.PI / 6 },
   ], local: { zoom: 0.75, pan: { x: 30, y: 100 } } });
-  await page.goto('/app');
+  await page.goto('/editor');
   const label = page.getByRole('button', { name: 'Rename frame: Frame', exact: true });
   await label.click();
   const name = page.getByRole('textbox', { name: 'Frame name', exact: true });
@@ -83,7 +83,7 @@ test('dragging a rotated frame name moves the frame and its contents at the curr
     { id: 'frame', type: 'frame', name: 'Notes', x: 360, y: 200, width: 220, height: 180, angle },
     { id: 'child', type: 'rectangle', frameId: 'frame', x: 440, y: 260, width: 60, height: 50 },
   ], local: { zoom: 1.5, pan: { x: 30, y: 20 } } });
-  await page.goto('/app');
+  await page.goto('/editor');
   const label = page.getByRole('button', { name: 'Rename frame: Notes', exact: true });
   const box = (await label.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -102,7 +102,7 @@ for (const width of [1280, 375]) for (const zoom of [0.75, 1, 2]) test(`frame re
   await seedStorage(page, { elements: [
     { id: 'frame', type: 'frame', name: 'Cash List', x: 100, y: 150, width: 200, height: 200, angle: Math.PI / 12 },
   ], local: { zoom, pan: { x: width === 375 && zoom === 2 ? -30 : 30, y: 100 } } });
-  await page.goto('/app');
+  await page.goto('/editor');
   const label = page.getByRole('button', { name: 'Rename frame: Cash List', exact: true });
   const origin = await label.evaluate((button: HTMLButtonElement) => {
     const style = getComputedStyle(button);

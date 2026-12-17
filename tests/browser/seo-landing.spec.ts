@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 const landings = [
-  { path: '/visual-budget-planner', title: 'Visual budget planner', label: 'Use the budget template', href: '/app?template=monthly-budget' },
+  { path: '/visual-budget-planner', title: 'Visual budget planner', label: 'Use the budget template', href: '/editor?template=monthly-budget' },
   { path: '/visual-habit-board', title: 'Visual habit board', label: 'Make a habit board', href: '/app' },
   { path: '/whiteboard-with-pages-and-layers', title: 'Whiteboard with pages & layers', label: 'Open the whiteboard', href: '/app' },
 ];
@@ -84,7 +84,7 @@ for (const { path, title } of landings) {
 test('the budget landing opens an editable template', async ({ page }) => {
   await page.goto('/visual-budget-planner');
   await page.getByRole('link', { name: 'Use the budget template' }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/editor$/);
   await expect(page.locator('#save-state')).toHaveText('Saved on this device');
   await page.getByRole('button', { name: 'Toggle pages and layers' }).click();
   await expect(page.getByRole('button', { name: 'Visual Monthly Budget', exact: true })).toHaveAttribute('aria-current', 'page');

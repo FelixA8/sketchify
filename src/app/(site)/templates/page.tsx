@@ -39,7 +39,7 @@ export default function TemplatesPage() {
               <h2>{template.name}</h2>
               <p>{template.description}</p>
               {/* A full load, so every click opens its own copy. */}
-              <a className={styles.primaryButton} href={`/app?template=${template.id}`} aria-label={`Use template: ${template.name}`}>Use template</a>
+              <a className={styles.primaryButton} href={`/editor?template=${template.id}`} aria-label={`Use template: ${template.name}`}>Use template</a>
             </li>
           ))}
         </ul>

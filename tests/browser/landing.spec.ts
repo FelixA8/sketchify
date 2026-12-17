@@ -87,7 +87,7 @@ test('the online whiteboard URL serves the homepage and links to the editor', as
 
   await page.getByRole('link', { name: 'Open whiteboard' }).first().click();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(page.locator('#canvas')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create project' })).toBeVisible();
 });
 
 test('header navigation scrolls to its section and respects reduced motion', async ({ page }) => {
@@ -182,7 +182,7 @@ test('the downloadable flowchart opens as an editable Sketchify project', async 
   await page.getByRole('link', { name: /Download the example/ }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('launch-plan.sketchify');
-  await page.goto('/app');
+  await page.goto('/editor');
   await page.locator('#open-file').setInputFiles((await download.path())!);
   await expect(page.locator('#welcome')).toBeHidden();
   await expect.poll(() => page.evaluate(() => {

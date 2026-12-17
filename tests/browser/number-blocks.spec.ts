@@ -17,7 +17,7 @@ const redo = (page: Page) => page.getByRole('button', { name: 'Redo', exact: tru
 
 async function ready(page: Page, theme = 'light') {
   await seedStorage(page, { elements: [], local: { theme } });
-  await page.goto('/app');
+  await page.goto('/editor');
   await waitForInitialSave(page);
 }
 async function drawRectangle(page: Page, x: number, y: number) {
@@ -66,7 +66,7 @@ async function openLegacyForecast(page: Page, theme = 'light') {
     local: { theme, sidebar: true },
     project: { type: 'sketchify', version: 1, projectId: 'legacy-forecast', name: 'Forecast', activePageId: forecast.id, pages: [forecast] },
   });
-  await page.goto('/app');
+  await page.goto('/editor');
   await expect(page.getByRole('button', { name: 'Add page', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add funnel forecast' })).toHaveCount(0);
 }
@@ -90,7 +90,7 @@ test('Layers and the component menu rename the same formula and preserve referen
     elements: sales.elements, local: { sidebar: true },
     project: { type: 'sketchify', version: 1, name: 'Sales', activePageId: sales.id, pages: [sales] },
   });
-  await page.goto('/app');
+  await page.goto('/editor');
   await waitForInitialSave(page);
   const layerName = page.locator('[data-layer-key="e:price"] > .layer-row > .layer-name');
   const layerInput = page.getByRole('textbox', { name: 'Layer name', exact: true });
@@ -258,7 +258,7 @@ for (const theme of ['light', 'dark']) {
           id: 'unit-price', type: 'text', x: mobile ? 64 : 365, y: 240, text: '12',
           numberBlock: { name: 'unit_price', input: '12', inline: true, references: [] },
         }] });
-        await page.goto('/app');
+        await page.goto('/editor');
         await waitForInitialSave(page);
         const tool = page.getByRole('button', { name: 'Text', exact: true });
         const position = { x: mobile ? 65 : 365, y: 440 };
@@ -312,7 +312,7 @@ test('a formula grows past its shape at the canvas text size and shrinks again',
       numberBlock: { name: 'total', input: '=12*5', inline: true, references: [] } },
     { id: 'body', type: 'text', containerId: 'total', text: '60', fontSize: 48, fontFamily: 2, textAlign: 'center', verticalAlign: 'middle' },
   ] });
-  await page.goto('/app');
+  await page.goto('/editor');
   await waitForInitialSave(page);
   await page.mouse.dblclick(615, 773);
   await expect(editor(page)).toHaveText('=12*5');
@@ -460,7 +460,7 @@ test('a formula name supports a held drag and can be renamed from Layers on touc
     await seedStorage(page, { elements: [
       { id: 'phone-formula', type: 'rectangle', x: 70, y: 280, width: 120, height: 80, numberBlock: { name: 'formula_1', input: '9', references: [] } },
     ] });
-    await page.goto('/app');
+    await page.goto('/editor');
     await waitForInitialSave(page);
     const label = header(page, 'formula_1');
     const name = componentName(page);
@@ -615,7 +615,7 @@ test('editing saved text with a literal equals sign or apostrophe preserves its 
     { id: 'plain-equals', type: 'text', x: 380, y: 260, text: '=manual entry', fontSize: 24 },
     { id: 'plain-apostrophe', type: 'text', x: 380, y: 345, text: "'=manual entry", fontSize: 24 },
   ] });
-  await page.goto('/app');
+  await page.goto('/editor');
   await waitForInitialSave(page);
   for (const [y, original] of [[270, '=manual entry'], [355, "'=manual entry"]] as const) {
     await page.mouse.dblclick(396, y);
