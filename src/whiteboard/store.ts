@@ -38,6 +38,7 @@ export interface TableSelection { tableId: string; anchor: string; focus: string
 export interface TableHover { tableId: string; rowLine: number | null; columnLine: number | null; row: number; column: number }
 export interface State {
   restored: boolean;
+  drawingId?: string;
   projectId?: string;
   pages: CanvasPage[]; activePageId: string; layers: Layers; sidebar: boolean; sidebarWidth: number | null;
   deletingPage: string | null;
@@ -53,7 +54,7 @@ export interface State {
   editingGroup: string | null;
   connectorHint: Point | null;
   flowchart: FlowchartPreview | null;
-  menu: boolean; dialog: 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'component-name' | 'delete-page' | 'share' | null;
+  menu: boolean; dialog: 'library' | 'help' | 'rename' | 'clear' | 'export' | 'import' | 'object-link' | 'component-name' | 'delete-page' | 'share' | null;
   contextMenu: { x: number; y: number; point: Point; componentId?: string } | null; styleClipboard: Style | null;
   tableMenu: { axis: Axis; x: number; y: number } | null;
   objectLink: { ids: string[]; value: string; error: string } | null;

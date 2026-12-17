@@ -63,7 +63,7 @@ export class Controller {
     let error = '';
     try { error = loadStorage(this.store, this.session ?? localStorage); }
     catch { error = 'Saved data could not be read. You can open an exported .excalidraw file from the menu.'; }
-    this.run(() => { for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); this.refreshDependents(); });
+    this.run(() => { this.state.drawingId = this.session?.id; for (const element of this.state.elements) if (element.type === 'text') this.measure(element); this.refreshSceneGeometry(); this.refreshDependents(); });
     this.store.resetHistory();
     mountGestures(this); mountKeyboard(this); this.text.mount(); this.files.mount();
     this.listen(this.get('properties'), 'input', event => {

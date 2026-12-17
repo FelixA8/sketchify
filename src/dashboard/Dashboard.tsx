@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { SelectDropdown } from '../whiteboard/SelectDropdown';
+import { SelectDropdown } from '../components/SelectDropdown';
 import { Icon } from '../whiteboard/Icon';
 import { importDrawing } from './import';
 import {

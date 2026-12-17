@@ -1,3 +1,4 @@
+import type { CanvasClipboard } from '../whiteboard/store';
 import type { Project } from '../whiteboard/project';
 
 export type Drawing = {
@@ -22,9 +23,11 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 let connection: Promise<IDBDatabase> | undefined;
 function openLibrary() {
   if (!connection) {
-    const request = indexedDB.open('sketchify.library', 1);
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open('sketchify.library', 2);
+    request.onupgradeneeded = event => {
       const db = request.result;
+      db.createObjectStore('components', { keyPath: 'id' }).createIndex('owner', 'owner');
+      if (event.oldVersion >= 1) return;
       db.createObjectStore('drawings', { keyPath: 'id' }).createIndex('collection', 'collection');
       db.createObjectStore('collections', { keyPath: 'id' });
     };
@@ -42,15 +45,15 @@ function openLibrary() {
 
 // Keep reads and dependent writes in one transaction, including across tabs.
 // An individual request can succeed before the transaction fails at commit.
-async function transaction<T>(mode: IDBTransactionMode, run: (drawings: IDBObjectStore, collections: IDBObjectStore) => Promise<T>) {
+async function transaction<T>(mode: IDBTransactionMode, run: (drawings: IDBObjectStore, collections: IDBObjectStore, components: IDBObjectStore) => Promise<T>) {
   const db = await openLibrary();
-  const tx = db.transaction(['drawings', 'collections'], mode);
+  const tx = db.transaction(['drawings', 'collections', 'components'], mode);
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error('The library transaction was interrupted.'));
   });
   try {
-    const [value] = await Promise.all([run(tx.objectStore('drawings'), tx.objectStore('collections')), committed]);
+    const [value] = await Promise.all([run(tx.objectStore('drawings'), tx.objectStore('collections'), tx.objectStore('components')), committed]);
     return value;
   } catch (error) {
     try { tx.abort(); } catch { /* Already aborted by IndexedDB. */ }
@@ -75,12 +78,16 @@ function newDrawing(project: Project, collection: string | null, id: string = cr
 }
 
 export async function migrateDrawing(project: Project) {
-  return transaction('readwrite', async drawings => {
+  return transaction('readwrite', async (drawings, _, components) => {
     const previous: Drawing | undefined = await result(drawings.get('legacy'));
     if (previous && JSON.stringify(previous.project) === JSON.stringify(project)) return previous.id;
     // An old editor tab can save again after migration. Preserve both versions.
     const drawing = newDrawing(project, null, previous ? crypto.randomUUID() : 'legacy');
     drawings.add(drawing);
+    if (project.projectId) {
+      const items = await result(components.index('owner').getAll('local:' + project.projectId));
+      for (const item of items) components.put({ ...item, owner: 'drawing:' + drawing.id });
+    }
     return drawing.id;
   });
 }
@@ -129,10 +136,11 @@ export async function updateDrawing(id: string, patch: DrawingPatch) {
 }
 
 export async function deleteTrashedDrawing(id: string) {
-  await transaction('readwrite', async drawings => {
+  await transaction('readwrite', async (drawings, _, components) => {
     const drawing = await requireDrawing(drawings, id);
     if (!drawing.trashed) throw new Error('This project is no longer in Trash.');
     drawings.delete(id);
+    for (const key of await result(components.index('owner').getAllKeys('drawing:' + id))) components.delete(key);
   });
 }
 
@@ -160,4 +168,27 @@ export async function deleteCollection(id: string) {
     for (const drawing of members) drawings.put({ ...drawing, collection: null });
     collections.delete(id);
   });
+}
+
+export type SavedComponent = CanvasClipboard & {
+  id: string; owner: string; name: string; background: string; created: number;
+};
+
+export function listComponents(owner: string): Promise<SavedComponent[]> {
+  return transaction('readonly', async (_, __, components) => {
+    const index = components.index('owner');
+    const items = await Promise.all([result(index.getAll('global')), result(index.getAll(owner))]);
+    return items.flat().sort((a, b) => b.created - a.created);
+  });
+}
+
+export function saveComponent(item: SavedComponent) {
+  return transaction('readwrite', async (drawings, _, components) => {
+    if (item.owner.startsWith('drawing:')) await requireDrawing(drawings, item.owner.slice(8));
+    components.add(item);
+  });
+}
+
+export function removeComponent(id: string) {
+  return transaction('readwrite', async (_, __, components) => { components.delete(id); });
 }

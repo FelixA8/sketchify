@@ -2,7 +2,7 @@ import { isCellText } from '../table';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBoard } from './context';
 import { Icon } from './Icon';
-import { SelectDropdown } from './SelectDropdown';
+import { SelectDropdown } from '../components/SelectDropdown';
 import { WorkspaceResize } from './WorkspaceResize';
 import { elementKey, layerAncestors, layerMembers, layerModel, type LayerNode } from './layers';
 import { NAME_LIMIT } from '../formulas';
@@ -148,7 +148,7 @@ function WorkspacePanel() {
         <button disabled={locked || !index} onClick={() => run(a => a.workspace.moveLayer(node.key, siblings[index - 1].key, 'before'))}>Move up</button>
         <button disabled={locked || index === siblings.length - 1} onClick={() => run(a => a.workspace.moveLayer(node.key, siblings[index + 1].key, 'after'))}>Move down</button>
         <div className="workspace-move-to"><span>Move to</span>
-          <SelectDropdown label={`Move ${node.name} to`} value={null} placeholder="Choose destination" disabled={locked || !!node.element?.containerId}
+          <SelectDropdown size="compact" label={`Move ${node.name} to`} value={null} placeholder="Choose destination" disabled={locked || !!node.element?.containerId}
             options={[
               { value: 'root', label: 'Page root', icon: 'sidebar' },
               ...[...model.nodes.values()]

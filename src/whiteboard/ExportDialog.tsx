@@ -5,7 +5,7 @@ import { exportDimensions } from './files';
 import { visibleElements } from './layers';
 import { selectionWithChildren } from './object-actions';
 import { imagesReady, loadImages } from '../images';
-import { SelectDropdown } from './SelectDropdown';
+import { SelectDropdown } from '../components/SelectDropdown';
 
 export function ExportDialog() {
   const { state: s, run } = useBoard();
@@ -60,7 +60,7 @@ export function ExportDialog() {
     </figure>
     <div className="export-settings">
       <div className="field-label export-scope"><span>Include</span>
-        <SelectDropdown id="export-scope" label="Include" value={selected ? 'selected' : 'all'} options={[
+        <SelectDropdown size="compact" id="export-scope" label="Include" value={selected ? 'selected' : 'all'} options={[
           { value: 'all', label: 'Entire page', icon: 'image' },
           ...(s.selected.size ? [{ value: 'selected', label: 'Selected elements', icon: 'selection' }] : []),
         ]} onChange={value => { setSelected(value === 'selected'); setFeedback(false); }} />

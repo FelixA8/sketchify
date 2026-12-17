@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useBoard } from './context';
 import { Icon } from './Icon';
 import { projectNameLabel, renamedProject } from './project-name';
+import { ComponentLibrary } from './ComponentLibrary';
 import { ExportDialog } from './ExportDialog';
 import { ShareDialog } from './ShareDialog';
 import { NAME_LIMIT, referencesOf } from '../formulas';
@@ -36,12 +37,13 @@ function ComponentNameForm({ id }: { id: string }) {
     </div>
   </form>;
 }
-const shortcuts = [['Selection / Hand', 'v / h'], ['Rectangle / Diamond / Ellipse', 'r / d / o'], ['Arrow / Line / Draw / Text', 'a / l / p / t'], ['Sticky note / Table / Frame', 'n / b / f'], ['Next / previous table cell', 'Tab / Shift+Tab'], ['Edit cell / New line in cell', 'Enter / Shift+Enter'], ['Eraser', 'e'], ['Add shape with keyboard', 'Choose tool, focus canvas, Enter'], ['Bold / Italic / Underline text', '⌘b / ⌘i / ⌘u'], ['Add or edit text link', '⌘k with text selected or while editing'], ['Open text link', '⌘/Ctrl + click'], ['Finish / Cancel text editing', '⌘Enter / Escape'], ['Keep tool active', 'q'], ['Pan canvas', 'Space + drag'], ['Select multiple', 'Shift + click or drag'], ['Undo / Redo', '⌘z / ⌘⇧z'], ['Duplicate selection', '⌘d or Alt + drag'], ['Copy / Cut / Paste', '⌘c / ⌘x / ⌘v'], ['Save / Open', '⌘s / ⌘o'], ['Fit drawing / Reset zoom', 'Shift + 1 / Shift + 0'], ['Nudge selection', 'Arrow keys'], ['Delete selection', 'Delete / Backspace'], ['Square / Circle / Snap angle', 'Hold Shift while drawing']];
+const shortcuts = [['Personal component library', '⌘l'], ['Selection / Hand', 'v / h'], ['Rectangle / Diamond / Ellipse', 'r / d / o'], ['Arrow / Line / Draw / Text', 'a / l / p / t'], ['Sticky note / Table / Frame', 'n / b / f'], ['Next / previous table cell', 'Tab / Shift+Tab'], ['Edit cell / New line in cell', 'Enter / Shift+Enter'], ['Eraser', 'e'], ['Add shape with keyboard', 'Choose tool, focus canvas, Enter'], ['Bold / Italic / Underline text', '⌘b / ⌘i / ⌘u'], ['Add or edit text link', '⌘k with text selected or while editing'], ['Open text link', '⌘/Ctrl + click'], ['Finish / Cancel text editing', '⌘Enter / Escape'], ['Keep tool active', 'q'], ['Pan canvas', 'Space + drag'], ['Select multiple', 'Shift + click or drag'], ['Undo / Redo', '⌘z / ⌘⇧z'], ['Duplicate selection', '⌘d or Alt + drag'], ['Copy / Cut / Paste', '⌘c / ⌘x / ⌘v'], ['Save / Open', '⌘s / ⌘o'], ['Fit drawing / Reset zoom', 'Shift + 1 / Shift + 0'], ['Nudge selection', 'Arrow keys'], ['Delete selection', 'Delete / Backspace'], ['Square / Circle / Snap angle', 'Hold Shift while drawing']];
 export function Dialog() {
   const { state: s, run } = useBoard(), dialog = useRef<HTMLDialogElement>(null), name = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     if (s.dialog && !dialog.current!.open) dialog.current!.showModal();
     if (!s.dialog && dialog.current!.open) dialog.current!.close();
+    if (s.dialog === 'library') dialog.current?.querySelector('input')?.focus();
     if (s.dialog === 'rename') name.current?.focus();
     if (s.dialog === 'object-link') dialog.current?.querySelector<HTMLInputElement>('#object-url')?.focus();
     if (s.dialog === 'component-name') {
@@ -49,7 +51,7 @@ export function Dialog() {
       field?.focus(); field?.select();
     }
   }, [s.dialog]);
-  const title = s.dialog === 'help' ? 'Keyboard shortcuts' : s.dialog === 'rename' ? 'Rename drawing' : s.dialog === 'clear' ? 'Clear the canvas?' : s.dialog === 'export' ? 'Export image' : s.dialog === 'import' ? 'Some elements are unsupported' : s.dialog === 'delete-page' ? 'Delete page?' : s.dialog === 'share' ? 'Share read-only link' : s.dialog === 'component-name' ? 'Set component name' : 'Object link';
+  const title = s.dialog === 'library' ? 'Personal component library' : s.dialog === 'help' ? 'Keyboard shortcuts' : s.dialog === 'rename' ? 'Rename drawing' : s.dialog === 'clear' ? 'Clear the canvas?' : s.dialog === 'export' ? 'Export image' : s.dialog === 'import' ? 'Some elements are unsupported' : s.dialog === 'delete-page' ? 'Delete page?' : s.dialog === 'share' ? 'Share read-only link' : s.dialog === 'component-name' ? 'Set component name' : 'Object link';
   const saveName = () => run(a => { a.state.name = renamedProject(name.current!.value, a.state.name); a.closeDialog(); a.persistence.schedule(); });
   return <dialog ref={dialog} id="dialog" className={s.dialog === 'export' ? 'export-dialog' : undefined} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); run(a => a.closeDialog()); }} onClose={() => { if (s.dialog) run(a => a.closeDialog()); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) run(a => a.closeDialog()); } }}>
     <div id="dialog-content">{s.dialog && <>
@@ -66,6 +68,7 @@ export function Dialog() {
       {s.dialog === 'clear' && <><p>This removes every element on this page. You can undo this while the project stays open.</p><div className="dialog-actions"><button className="action-button" id="cancel-clear" onClick={() => run(a => a.closeDialog())}>Cancel</button><button className="action-button danger" id="confirm-clear" onClick={() => run(a => { a.state.elements = []; a.state.layers = {}; a.state.selected.clear(); a.state.editingGroup = null; a.state.pan = { x: 0, y: 0 }; a.closeDialog(); a.commit(); })}>Clear canvas</button></div></>}
       {s.dialog === 'delete-page' && <><p>Delete “{s.pages.find(page => page.id === s.deletingPage)?.name}” and everything on it? This cannot be undone.{s.pages.some(page => page.id !== s.deletingPage && (page.id === s.activePageId ? s.elements : page.elements).some(element => referencesOf(element).some(ref => ref.pageId === s.deletingPage))) && ' Formulas on other pages that use it will show an error.'}</p><div className="dialog-actions"><button className="action-button" onClick={() => run(a => a.closeDialog())}>Cancel</button><button id="confirm-delete-page" className="action-button danger" onClick={() => run(a => { const id = a.state.deletingPage; a.closeDialog(); if (id) a.workspace.deletePage(id); })}>Delete page</button></div></>}
       {s.dialog === 'import' && <><p>This file contains {s.importInfo.skipped} unsupported element{s.importInfo.skipped > 1 ? 's' : ''}, such as images with missing files. Opening it will import {s.importInfo.count} supported elements.</p><div className="dialog-actions"><button id="cancel-import" className="action-button" onClick={() => run(a => { a.files.pending = null; a.closeDialog(); })}>Cancel</button><button id="confirm-import" className="action-button primary" onClick={() => run(a => { const pending = a.files.pending!; a.closeDialog(); if (pending.project) a.workspace.replaceProject(pending.project); else a.files.replace(pending.result, pending.name); a.files.pending = null; })}>Import supported elements</button></div></>}
+      {s.dialog === 'library' && <ComponentLibrary />}
       {s.dialog === 'export' && <ExportDialog />}
       {s.dialog === 'share' && <ShareDialog />}
     </>}</div>

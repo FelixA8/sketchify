@@ -74,6 +74,7 @@ export async function openDrawing(id: string) {
   let writing = Promise.resolve();
   const key = pendingPrefix + id;
   return {
+    id,
     getItem: () => initial,
     save(scene: Scene) {
       const value = JSON.stringify(scene.project);

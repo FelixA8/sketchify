@@ -95,20 +95,12 @@
 .db h1 { margin: 0; font-size: 27px; letter-spacing: -.55px; }
 .db main header .select-dropdown {
   --panel-scale: 1;
-  --panel-font-size: 13px;
-  --panel-icon-size: 16px;
   grid-column: 2;
   grid-row: 1 / span 2;
   width: 142px;
 }
-.db .select-dropdown > button {
-  height: 38px;
-  padding-inline: 12px 10px;
-}
 .db .select-dropdown svg { width: var(--panel-icon-size); height: var(--panel-icon-size); }
 .db .select-dropdown-options { min-width: 164px; }
-.db .select-dropdown-option { padding: 8px 10px; }
-.db .select-dropdown-option[aria-selected=true] { background: var(--active); }
 .db main header p { color: var(--muted); line-height: 1.5; margin: 0; }
 .db-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; max-width: 680px; margin-top: 28px; }
 .db-quick button {
